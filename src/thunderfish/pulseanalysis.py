@@ -83,7 +83,7 @@ from .fakefish import pulsefish_waveform, pulsefish_spectrum
 
 
 def condition_pulse(eod, ratetime=None, sem=None, flip='none',
-                    baseline_mode='mode', baseline_frac=0.05,
+                    baseline_mode='mean', baseline_frac=0.05,
                     large_phase_frac=0.2, min_pulse_win=0.001):
     """Subtract offset, flip, shift, and cut out pulse EOD waveform.
     
@@ -268,7 +268,8 @@ def condition_pulse(eod, ratetime=None, sem=None, flip='none',
         return meod, time, toffs, aoffs, flipped, noise_thresh
 
 
-def analyze_pulse_properties(noise_thresh, eod, ratetime=None):
+def analyze_pulse_properties(noise_thresh, eod, ratetime=None,
+                             main_pulse_frac=0.68):
     """Characterize basic properties of a pulse-type EOD.
     
     Parameters
@@ -285,6 +286,9 @@ def analyze_pulse_properties(noise_thresh, eod, ratetime=None):
     ratetime: None or float or array of float
         If a 1-D array is passed on to `eod` then either the sampling
         rate in Hertz or the time array corresponding to `eod`.
+    main_pulse_frac: float
+        Fraction of the total integral over the absolute waveform
+        making up the main phases.
 
     Returns
     -------
@@ -310,8 +314,11 @@ def analyze_pulse_properties(noise_thresh, eod, ratetime=None):
         Median of the distribution of the absolute EOD waveform.
     quartile1: float
         First quartile of the distribution of the absolute EOD waveform.
+        Actually at the `(1 - main_pulse_frac)/2` quantile.
     quartile3: float
         Third quartile of the distribution of the absolute EOD waveform.
+        Actually at the `1 - (1 - main_pulse_frac)/2` quantile.
+
     """
     if eod.ndim == 2:
         time = eod[:, 0]
@@ -348,8 +355,9 @@ def analyze_pulse_properties(noise_thresh, eod, ratetime=None):
     # cumulative:
     cumul = np.cumsum(np.abs(eod))/np.sum(np.abs(eod))
     median = time[np.argmax(cumul > 0.5)]
-    quartile1 = time[np.argmax(cumul > 0.25)]
-    quartile3 = time[np.argmax(cumul > 0.75)]
+    wt = (1 - main_pulse_frac)/2
+    quartile1 = time[np.argmax(cumul > wt)]
+    quartile3 = time[np.argmax(cumul > 1 - wt)]
     
     return pp_ampl, rel_max_ampl, dist, \
         total_area, polarity_balance, \
@@ -1152,11 +1160,12 @@ def analyze_pulse_intervals(eod_times, ipi_cv_thresh=0.5,
 
             
 def analyze_pulse(eod, ratetime=None, eod_times=None,
-                  baseline_mode='mode', min_pulse_win=0.001,
+                  baseline_mode='mean', min_pulse_win=0.001,
                   start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
                   min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                   freq_resolution=1.0, fade_frac=0.0,
-                  flip_pulse='none', fit_gaussians=True, ipi_cv_thresh=0.5,
+                  flip_pulse='none', main_pulse_frac=0.68,
+                  fit_gaussians=True, ipi_cv_thresh=0.5,
                   ipi_percentile=30.0, verbose=0):
     """Analyze the EOD waveform of a pulse fish.
     
@@ -1208,6 +1217,9 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
         - 'auto' flip waveform such that the first large extremum is positive.
         - 'flip' flip waveform.
         - 'none' do not flip waveform.
+    main_pulse_frac: float
+        Fraction of the total integral over the absolute waveform
+        making up the main phases.
     fit_gaussians: bool
         If True, fit sum of Gaussians to pulse waveform.
         Otherwise, do not fit, and return empty dictionary for `pulses`.
@@ -1361,7 +1373,8 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     # analysis of pulse waveform:
     pp_ampl, rel_max_ampl, dist, total_area, \
         polarity_balance, median, quartile1, quartile3 = \
-        analyze_pulse_properties(noise_thresh, meod)
+        analyze_pulse_properties(noise_thresh, meod,
+                                 main_pulse_frac=main_pulse_frac)
 
     # threshold for start and end time:
     start_end_thresh = pp_ampl*start_end_thresh_fac
@@ -2864,11 +2877,12 @@ def load_pulse_times(file_handle):
     return pulse_times
 
         
-def add_analyze_pulse_config(cfg, baseline_mode='mode', min_pulse_win=0.001,
+def add_analyze_pulse_config(cfg, baseline_mode='mean', min_pulse_win=0.001,
                              start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
                              min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                              freq_resolution=1.0, fade_frac=0.0,
-                             flip_pulse='none', fit_gaussians=False,
+                             flip_pulse='none', main_pulse_frac=0.68,
+                             fit_gaussians=False,
                              ipi_cv_thresh=0.5, ipi_percentile=30.0):
     """Add all parameters needed for the eod analysis functions as a new
     section to a configuration.
@@ -2891,6 +2905,7 @@ def add_analyze_pulse_config(cfg, baseline_mode='mode', min_pulse_win=0.001,
     cfg.add('eodPulseFrequencyResolution', freq_resolution, 'Hz', 'Frequency resolution of single pulse spectrum.')
     cfg.add('eodPulseFadeFraction', 100*fade_frac, '%', 'Fraction of time of the EOD waveform snippet that is used to fade in and out to zero baseline.')
     cfg.add('flipPulseEOD', flip_pulse, '', 'Flip EOD of pulse fish to make the first large peak positive (flip, none, or auto).')
+    cfg.add('eodMainPulseWidth', 100*main_pulse_frac, '%', 'Fraction of the absolute pulse waveform making up the main pulse.')
     cfg.add('eodFitGaussians', fit_gaussians, '', 'Fit sum of Gaussians to pulse-type EOD waveform.')
     cfg.add('ipiCVThresh', ipi_cv_thresh, '', 'If coefficient of variation of interpulse intervals is smaller than this threshold, then use all intervals for computing EOD frequency.')
     cfg.add('ipiPercentile', ipi_percentile, '%', 'Use only interpulse intervals shorter than this percentile to compute EOD frequency.')
@@ -2923,6 +2938,7 @@ def analyze_pulse_args(cfg):
                 freq_resolution='eodPulseFrequencyResolution',
                 fade_frac='eodPulseFadeFraction',
                 flip_pulse='flipPulseEOD',
+                main_pulse_frac='eodMainPulseWidth',
                 fit_gaussians='eodFitGaussians',
                 ipi_cv_thresh='ipiCVThresh',
                 ipi_percentile='ipiPercentile')
@@ -2930,6 +2946,7 @@ def analyze_pulse_args(cfg):
     a['width_frac'] *= 0.01
     a['fit_frac'] *= 0.01
     a['fade_frac'] *= 0.01
+    a['main_pulse_frac'] *= 0.01
     return a
 
 
