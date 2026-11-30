@@ -269,7 +269,7 @@ def condition_pulse(eod, ratetime=None, sem=None, flip='none',
 
 
 def analyze_pulse_properties(noise_thresh, eod, ratetime=None,
-                             main_pulse_frac=0.68):
+                             main_pulse_frac=0.9):
     """Characterize basic properties of a pulse-type EOD.
     
     Parameters
@@ -311,13 +311,17 @@ def analyze_pulse_properties(noise_thresh, eod, ratetime=None,
         Standard deviation of mass (square root of second central moment
         when treating the absolute value of the waveform as a distribution).
     median: float
-        Median of the distribution of the absolute EOD waveform.
-    quartile1: float
-        First quartile of the distribution of the absolute EOD waveform.
-        Actually at the `(1 - main_pulse_frac)/2` quantile.
-    quartile3: float
-        Third quartile of the distribution of the absolute EOD waveform.
-        Actually at the `1 - (1 - main_pulse_frac)/2` quantile.
+        Median of the distribution of the squared EOD waveform.
+    left: float
+        The `(1 - main_pulse_frac)/2` quantile of the distribution of the
+        squared EOD waveform (energy). Within the interval between `left`
+        and `right`, the fraction `main_pulse_frac` of the total energy
+        of the waveform is concentrated.
+    right: float
+        The `1 - (1 - main_pulse_frac)/2` quantile of the distribution of the
+        squared EOD waveform (energy). Within the interval between `left`
+        and `right`, the fraction `main_pulse_frac` of the total energy
+        of the waveform is concentrated.
 
     """
     if eod.ndim == 2:
@@ -353,15 +357,16 @@ def analyze_pulse_properties(noise_thresh, eod, ratetime=None,
     polarity_balance = integral_area/total_area
 
     # cumulative:
-    cumul = np.cumsum(np.abs(eod))/np.sum(np.abs(eod))
-    median = time[np.argmax(cumul > 0.5)]
+    #cumul = np.cumsum(np.abs(eod))/np.sum(np.abs(eod))  # amplitude
+    cumul = np.cumsum(eod**2)/np.sum(eod**2)            # energy
+    median = time[cumul > 0.5][0]
     wt = (1 - main_pulse_frac)/2
-    quartile1 = time[np.argmax(cumul > wt)]
-    quartile3 = time[np.argmax(cumul > 1 - wt)]
+    left = time[cumul > wt][0]
+    right = time[cumul > 1 - wt][0]
     
     return pp_ampl, rel_max_ampl, dist, \
         total_area, polarity_balance, \
-        median, quartile1, quartile3
+        median, left, right
 
     
 def analyze_pulse_phases(peak_thresh, startend_thresh,
@@ -1164,7 +1169,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
                   start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
                   min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                   freq_resolution=1.0, fade_frac=0.0,
-                  flip_pulse='none', main_pulse_frac=0.68,
+                  flip_pulse='none', main_pulse_frac=0.9,
                   fit_gaussians=True, ipi_cv_thresh=0.5,
                   ipi_percentile=30.0, verbose=0):
     """Analyze the EOD waveform of a pulse fish.
@@ -1283,14 +1288,14 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
         - totalarea: sum of areas under positive and negative peaks.
         - polaritybalance: contrast between areas under positive and
           negative phases.
-        - median: median of the distribution of the absolute
-          EOD waveform.
-        - quartile1: first quartile of the distribution of the
-          absolute EOD waveform.
-        - quartile3: third quartile of the distribution of the
-          absolute EOD waveform.
-        - iq-range: inter-quartile range of the distribution of
-          the absolute EOD waveform.
+        - median: median of the distribution of the squared
+          EOD waveform (energy).
+        - left: The 5% percentile of the distribution of the
+          squared EOD waveform (energy).
+        - right: The 95% percentile of the distribution of the
+          squared EOD waveform (energy).
+        - pulserange:  pulse width that where 90% of the total energy
+          of the waveform is concentrated.
         - phasethresh: threshold for detecting peaks and troughs
           is this factor times p-p-amplitude.
         - nphases: number of phases of the single pulse.
@@ -1372,7 +1377,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
 
     # analysis of pulse waveform:
     pp_ampl, rel_max_ampl, dist, total_area, \
-        polarity_balance, median, quartile1, quartile3 = \
+        polarity_balance, median, left, right = \
         analyze_pulse_properties(noise_thresh, meod,
                                  main_pulse_frac=main_pulse_frac)
 
@@ -1462,9 +1467,9 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     props['totalarea'] = total_area
     props['polaritybalance'] = polarity_balance
     props['median'] = median
-    props['quartile1'] = quartile1
-    props['quartile3'] = quartile3
-    props['iqrange'] = quartile3 - quartile1
+    props['left'] = left
+    props['right'] = right
+    props['pulserange'] = right - left
     props['phasethresh'] = peak_thresh_frac
     props['nphases'] = len(phases['times']) if len(phases) > 0 else 0
     props['firstphase'] = phases['indices'][0] if len(phases) > 0 else 1
@@ -1967,13 +1972,13 @@ def plot_pulse_eod(ax, eod_waveform, props, phases=None,
         if 'median' in props:
             y = -1.07*ylim
             m = 1000*props['median']
-            q1 = 1000*props['quartile1']
-            q3 = 1000*props['quartile3']
-            w = q3 - q1
-            ax.plot([q1, q3], [y, y], 'gray', lw=4, zorder=25)
+            l = 1000*props['left']
+            r = 1000*props['right']
+            w = r - l
+            ax.plot([l, r], [y, y], 'gray', lw=4, zorder=25)
             ax.plot(m, y, 'o', color='white', ms=3, zorder=26)
             label = f'{w:.2f}ms' if w >= 1 else f'{1000*w:.0f}\u00b5s'
-            ax.text(q3 + xfs, y, label,
+            ax.text(r + xfs, y, label,
                     va='center', zorder=100, fontsize=fontsize)
     # plot and annotate phases:
     if phases is not None and len(phases) > 0:
@@ -2417,9 +2422,9 @@ def save_pulse_fish(eod_props, unit, basename, **kwargs):
     td.append('totalarea', f'{unit}*ms', '%.4f', value=pulse_props, fac=1000)
     td.append('polaritybalance', '%', '%.2f', value=pulse_props, fac=100)
     td.append('median', 'ms', '%.3f', value=pulse_props, fac=1000)
-    td.append('quartile1', 'ms', '%.3f', value=pulse_props, fac=1000)
-    td.append('quartile3', 'ms', '%.3f', value=pulse_props, fac=1000)
-    td.append('iqrange', 'ms', '%.3f', value=pulse_props, fac=1000)
+    td.append('left', 'ms', '%.3f', value=pulse_props, fac=1000)
+    td.append('right', 'ms', '%.3f', value=pulse_props, fac=1000)
+    td.append('pulserange', 'ms', '%.3f', value=pulse_props, fac=1000)
     td.append_section('phases')
     td.append('phasethresh', '%', '%.2f', value=pulse_props, fac=100)
     td.append('nphases', '', '%d', value=pulse_props)
@@ -2502,9 +2507,9 @@ def load_pulse_fish(file_handle):
         props['totalarea'] /= 1000
         props['polaritybalance'] /= 100
         props['median'] /= 1000
-        props['quartile1'] /= 1000
-        props['quartile3'] /= 1000
-        props['iqrange'] /= 1000
+        props['left'] /= 1000
+        props['right'] /= 1000
+        props['pulserange'] /= 1000
         props['tau'] /= 1000
         props['taustart'] /= 1000
         props['firstphase'] = int(props['firstphase'])
@@ -2881,7 +2886,7 @@ def add_analyze_pulse_config(cfg, baseline_mode='mean', min_pulse_win=0.001,
                              start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
                              min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                              freq_resolution=1.0, fade_frac=0.0,
-                             flip_pulse='none', main_pulse_frac=0.68,
+                             flip_pulse='none', main_pulse_frac=0.9,
                              fit_gaussians=False,
                              ipi_cv_thresh=0.5, ipi_percentile=30.0):
     """Add all parameters needed for the eod analysis functions as a new
