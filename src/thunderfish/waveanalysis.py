@@ -360,7 +360,7 @@ def extract_wave(data, rate, freq, deltaf,
 
 
 def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none',
-                   baseline_mode='mode'):
+                   baseline_mode='min'):
     """Subtract offset, flip, and shift wave-type EOD waveform.
     
     Parameters
@@ -384,8 +384,9 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none',
         - 'auto' flip waveform such that the larger extremum is positive.
         - 'flip' flip waveform.
         - 'none' do not flip waveform.
-    baseline_mode: "mean", "edge", "mode"
+    baseline_mode: "mean", "edge", "min", "mode"
         Method to compute baseline voltage:
+        "min": minimum amplitude.
         "mean": mean of the amplitudes within one period.
         "edge": mean of the leftmost and rightmost data point of one
                 period centered at the maximum.
@@ -485,12 +486,14 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none',
     if baseline_mode.lower() == 'edge':
         mask = (time >= -0.5*period) & (time <= 0.5*period)
         aoffs = 0.5*(eodw[mask][0] + eodw[mask][-1])
+    elif baseline_mode.lower() == 'min':
+        aoffs = np.min(eodw[mask])
     elif baseline_mode.lower() == 'mean':
         aoffs = np.mean(eodw[mask])
     elif baseline_mode.lower() == 'mode':
         aoffs = mode(eodw[mask])
     else:
-        raise ValueError(f'ERROR in condition_pulse(): invalid baseline_mode "{baseline_mode}"! must be one of "edge", "mean" or "mode".')
+        raise ValueError(f'ERROR in condition_pulse(): invalid baseline_mode "{baseline_mode}"! must be one of "edge", "mean", "min", or "mode".')
     if eod.ndim == 2:
         eod[:, 1] -= aoffs
         if eod.shape[1] > 2:
@@ -508,7 +511,7 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none',
     return r
 
 
-def analyze_wave_properties(eod, ratetime, freq):
+def analyze_wave_properties(eod, ratetime, freq, main_pulse_frac=0.9):
     """Characterize basic properties of a wave-type EOD.
     
     Parameters
@@ -526,6 +529,9 @@ def analyze_wave_properties(eod, ratetime, freq):
         rate in Hertz or the time array corresponding to `eod`.
     freq: float
         The frequency of the EOD.
+    main_pulse_frac: float
+        Fraction of the total integral over the absolute waveform
+        making up the main phase.
 
     Returns
     -------
@@ -546,6 +552,18 @@ def analyze_wave_properties(eod, ratetime, freq):
     rms_error: float
         Root-mean-square difference between Fourier decomposition and
         EOD waveform relative to the p-p amplitude.
+    median: float
+        Median of the distribution of the squared EOD waveform.
+    left: float
+        The `(1 - main_pulse_frac)/2` quantile of the distribution of the
+        squared EOD waveform (energy). Within the interval between `left`
+        and `right`, the fraction `main_pulse_frac` of the total energy
+        of the waveform is concentrated.
+    right: float
+        The `1 - (1 - main_pulse_frac)/2` quantile of the distribution of the
+        squared EOD waveform (energy). Within the interval between `left`
+        and `right`, the fraction `main_pulse_frac` of the total energy
+        of the waveform is concentrated.
     """
     if eod.ndim == 2:
         time = eod[:, 0]
@@ -559,7 +577,7 @@ def analyze_wave_properties(eod, ratetime, freq):
     
     # cut out one period:
     period = 1/freq
-    mask = (time >= 0) & (time <= period)
+    mask = (time >= -0.5*period) & (time <= 0.5*period)
     eodp = eodw[mask]
     timep = time[mask]
 
@@ -583,8 +601,23 @@ def analyze_wave_properties(eod, ratetime, freq):
     if eod.ndim == 2 and eod.shape[1] > 2:
         rms_sem = np.sqrt(np.mean(eod[mask, 2]**2))/pp_ampl
     rms_error = np.sqrt(np.mean((eod[mask, 1] - eod[mask, -1])**2.0))/pp_ampl
+
+    # cumulative:
+    #cumul = np.cumsum(np.abs(eod))/np.sum(np.abs(eod))  # amplitude
+    cumul = np.cumsum(eodp**2)/np.sum(eodp**2)            # energy
+    median = timep[cumul >= 0.5][0]
+    wt = (1 - main_pulse_frac)/2
+    left = timep[cumul >= wt][0]
+    right = timep[cumul >= 1 - wt][0]
+    # plt.axvspan(left, right, color='0.8')
+    # plt.axvline(median, color='k')
+    # plt.plot(timep, eodp)
+    # plt.plot(timep, eodp**2)
+    # plt.plot(timep, cumul)
+    # plt.show()
     
-    return pp_ampl, rel_max_ampl, distance, min_distance, rms_sem, rms_error
+    return pp_ampl, rel_max_ampl, distance, min_distance, rms_sem, rms_error, \
+           median, left, right
 
     
 def analyze_wave_phases(eod, ratetime, freq, thresh_frac=0.05):
@@ -807,8 +840,8 @@ def analyze_wave_spectrum(freq, coeffs, n_phase_harmonics=8):
     
 def analyze_wave(eod, ratetime, freq, coeffs=None,
                  max_harmonics=20, flip_wave='none',
-                 baseline_mode='mode', thresh_frac=0.05,
-                 n_phase_harmonics=8):
+                 baseline_mode='min', thresh_frac=0.05,
+                 n_phase_harmonics=8, main_pulse_frac=0.9):
     """Full analysis of the EOD waveform of a wave fish.
     
     Parameters
@@ -838,8 +871,9 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
         - 'auto' flip waveform such that the larger extremum is positive.
         - 'flip' flip waveform.
         - 'none' do not flip waveform.
-    baseline_mode: "mean", "edge", "mode"
+    baseline_mode: "mean", "edge", "min", "mode"
         Method to compute baseline voltage:
+        "min": minimum amplitude.
         "mean": mean of the amplitudes within one period.
         "edge": mean of the leftmost and rightmost data point of one
                 period centered at the maximum.
@@ -850,6 +884,9 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
         the p-p amplitude.
     n_phase_harmonics: int
         Number of harmonics over which to compute the slope of the phases.
+    main_pulse_frac: float
+        Fraction of the total integral over the absolute waveform
+        making up the main phase.
     
     Returns
     -------
@@ -975,8 +1012,10 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
         meod[:, 1] = meod[:, -1]
 
     # waveform properties:
-    pp_ampl, rel_max_ampl, distance, min_distance, rms_sem, rms_error = \
-        analyze_wave_properties(meod, None, freq1)
+    pp_ampl, rel_max_ampl, distance, min_distance, \
+        rms_sem, rms_error, median, left, right = \
+        analyze_wave_properties(meod, None, freq1,
+                                main_pulse_frac=main_pulse_frac)
 
     # phases:
     phases = analyze_wave_phases(meod, None, freq1, thresh_frac=thresh_frac)
@@ -1009,6 +1048,9 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     props['peakwidth'] = peak_width/period
     props['troughwidth'] = trough_width/period
     props['minwidth'] = min(peak_width, trough_width)/period
+    props['median'] = median
+    props['left'] = left
+    props['right'] = right
     props['phasethresh'] = thresh_frac
     props['nphases'] = len(phases['times'])
     props['thd'] = thd
@@ -1219,9 +1261,11 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
     elif xlim < 8:
         ax.xaxis.set_major_locator(MultipleLocator(2))
     ax.set_xlabel('Time [msec]')
-    # amplitude axis:                
-    ylim = np.max(np.abs(eod[(time >= xlim_l) & (time <= xlim_r)])) 
-    ax.set_ylim(-1.2*ylim, +1.2*ylim)
+    # amplitude axis:
+    mask = (time >= xlim_l) & (time <= xlim_r)
+    ymax = np.max(np.abs(eod[mask]))
+    ymin = -ymax if np.min(eod[mask]) < -0.01*ymax else -0.2*ymax 
+    ax.set_ylim(1.2*ymin, 1.2*ymax)
     if unit:
         ax.set_ylabel(f'Amplitude [{unit}]')
     else:
@@ -1234,7 +1278,7 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
     dxu = 2*xlim/pixelx
     xfs = fs*dxu
     pixely = np.abs(np.diff(ax.get_window_extent().get_points()[:, 1]))[0]
-    dyu = 2*ylim/pixely
+    dyu = (ymax - ymin)/pixely
     yfs = fs*dyu
     # plot zero line:
     ax.axhline(0.0, zorder=10, **zero_style)
@@ -1245,6 +1289,24 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
         std_eod = eod_waveform[:, 2]
         ax.fill_between(time, eod + std_eod, eod - std_eod,
                         zorder=20, **sem_style)
+    if props is not None:
+        # mark cumulative:
+        if 'median' in props:
+            y = ymin
+            m = 1000*props['median']
+            l = 1000*props['left']
+            r = 1000*props['right']
+            w = r - l
+            ax.plot([l, r], [y, y], 'gray', lw=4, zorder=25)
+            ax.plot(m, y, 'o', color='white', ms=3, zorder=26)
+            label = ''
+            if 'period' in props:
+                d = r - l
+                s = 1000*props['period'] - d
+                label += f'D/S={d/s:.2f}, '
+            label += f'{w:.2f}ms' if w >= 1 else f'{1000*w:.0f}\u00b5s'
+            ax.text(l - xfs, y, label, ha='right',
+                    va='center', zorder=100, fontsize=fontsize)
     # plot and annotate phases:
     if phases is not None and len(phases) > 0:
         # mark zero crossings:
@@ -1604,6 +1666,10 @@ def save_wave_fish(eod_props, unit, basename, **kwargs):
     td.append('peakwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('troughwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('minwidth', '%', '%.2f', value=wave_props, fac=100)
+    td.append_section('areas')
+    td.append('median', 'ms', '%.3f', value=wave_props, fac=1000)
+    td.append('left', 'ms', '%.3f', value=wave_props, fac=1000)
+    td.append('right', 'ms', '%.3f', value=wave_props, fac=1000)
     td.append_section('phases')
     td.append('phasethresh', '%', '%.1f', value=wave_props, fac=100)
     td.append('nphases', '', '%d', value=wave_props)
@@ -1677,6 +1743,9 @@ def load_wave_fish(file_handle):
         props['peakwidth'] /= 100
         props['troughwidth'] /= 100
         props['minwidth'] /= 100
+        props['median'] /= 1000
+        props['left'] /= 1000
+        props['right'] /= 1000
     return eod_props
 
 
@@ -1926,8 +1995,8 @@ def extract_wave_args(cfg):
 
         
 def add_analyze_wave_config(cfg, max_harmonics=20, flip_wave='none',
-                            baseline_mode='mode', thresh_frac=0.05,
-                            n_phase_harmonics=8):
+                            baseline_mode='min', thresh_frac=0.05,
+                            n_phase_harmonics=8, main_pulse_frac=0.9):
     """Add all parameters needed for `analyze_wave()` as a new
     section to a configuration.
 
@@ -1941,9 +2010,10 @@ def add_analyze_wave_config(cfg, max_harmonics=20, flip_wave='none',
     cfg.add_section('Wave-type EOD analysis:')
     cfg.add('eodHarmonics', max_harmonics, '', 'Highest harmonics of the Fourier decomposition.')
     cfg.add('flipWaveEOD', flip_wave, '', 'Flip EOD of wave fish to make largest extremum positive (flip, none, or auto).')
-    cfg.add('waveEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "edge", "mean", or "mode".')
+    cfg.add('waveEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "edge", "mean", "min", or "mode".')
     cfg.add('waveEODThresholdFraction', 100*thresh_frac, '%', 'Threshold for detecting peaks and troughs in wave-type EODs as a fraction of the p-p amplitude.')
     cfg.add('waveEODPhaseHarmonics', n_phase_harmonics, '', 'Number of harmonics over which to compute the slope of the phases..')
+    cfg.add('waveEODMainWidth', 100*main_pulse_frac, '%', 'Fraction of the squared waveform making up the main pulse.')
 
 
 def analyze_wave_args(cfg):
@@ -1967,8 +2037,10 @@ def analyze_wave_args(cfg):
                 flip_wave='flipWaveEOD',
                 baseline_mode='waveEODBaseline',
                 thresh_frac='waveEODThresholdFraction',
-                n_phase_harmonics='waveEODPhaseHarmonics')
+                n_phase_harmonics='waveEODPhaseHarmonics',
+                main_pulse_frac='waveEODMainWidth')
     a['thresh_frac'] *= 0.01
+    a['main_pulse_frac'] *= 0.01
     return a
 
 

@@ -363,10 +363,10 @@ def analyze_pulse_properties(noise_thresh, eod, ratetime=None,
     # cumulative:
     #cumul = np.cumsum(np.abs(eod))/np.sum(np.abs(eod))  # amplitude
     cumul = np.cumsum(eod**2)/np.sum(eod**2)            # energy
-    median = time[cumul > 0.5][0]
+    median = time[cumul >= 0.5][0]
     wt = (1 - main_pulse_frac)/2
-    left = time[cumul > wt][0]
-    right = time[cumul > 1 - wt][0]
+    left = time[cumul >= wt][0]
+    right = time[cumul >= 1 - wt][0]
     
     return pp_ampl, rel_max_ampl, dist, \
         total_area, polarity_balance, \
@@ -1193,7 +1193,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
         rate in Hertz or the time array corresponding to `eod`.
     eod_times: 1-D array or None
         List of times of detected EOD peaks.
-    baseline_mode: "left", "right", "mean", "mode"
+    baseline_mode: "left", "right", "edge", "mean", "mode"
         Method to compute baseline voltage:
         "left": mean of leftmost `baseline_frac` data points.
         "right": mean of rightmost `baseline_frac` data points.
@@ -2919,7 +2919,7 @@ def add_analyze_pulse_config(cfg, baseline_mode='edge', min_pulse_win=0.001,
     cfg.add('pulseEODFrequencyResolution', freq_resolution, 'Hz', 'Frequency resolution of single pulse spectrum.')
     cfg.add('pulseEODFadeFraction', 100*fade_frac, '%', 'Fraction of time of the EOD waveform snippet that is used to fade in and out to zero baseline.')
     cfg.add('flipPulseEOD', flip_pulse, '', 'Flip EOD of pulse fish to make the first large peak positive (flip, none, or auto).')
-    cfg.add('pulseEODMainWidth', 100*main_pulse_frac, '%', 'Fraction of the absolute pulse waveform making up the main pulse.')
+    cfg.add('pulseEODMainWidth', 100*main_pulse_frac, '%', 'Fraction of the squared pulse waveform making up the main pulse.')
     cfg.add('pulseEODFitGaussians', fit_gaussians, '', 'Fit sum of Gaussians to pulse-type EOD waveform.')
     cfg.add('ipiCVThresh', ipi_cv_thresh, '', 'If coefficient of variation of interpulse intervals is smaller than this threshold, then use all intervals for computing EOD frequency.')
     cfg.add('ipiPercentile', ipi_percentile, '%', 'Use only interpulse intervals shorter than this percentile to compute EOD frequency.')
