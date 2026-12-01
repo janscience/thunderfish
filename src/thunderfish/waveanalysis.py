@@ -56,6 +56,7 @@ except ImportError:
 
 from pathlib import Path
 from scipy.stats import linregress
+from scipy.signal import savgol_filter, find_peaks
 from numba import jit
 from thunderlab.eventdetection import detect_peaks
 from thunderlab.eventdetection import threshold_crossings, threshold_crossing_times, merge_events
@@ -358,7 +359,8 @@ def extract_wave(data, rate, freq, deltaf,
     return mean_coeffs, mean_eod, eod_freq, times, n_eods, ''
 
 
-def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none'):
+def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none',
+                   baseline_mode='mode'):
     """Subtract offset, flip, and shift wave-type EOD waveform.
     
     Parameters
@@ -382,6 +384,13 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none'):
         - 'auto' flip waveform such that the larger extremum is positive.
         - 'flip' flip waveform.
         - 'none' do not flip waveform.
+    baseline_mode: "mean", "edge", "mode"
+        Method to compute baseline voltage:
+        "mean": mean of the amplitudes within one period.
+        "edge": mean of the leftmost and rightmost data point of one
+                period centered at the maximum.
+        "mode": mode of the distribution of the data values,
+                i.e. most common value, within one period.
 
     Returns
     -------
@@ -406,6 +415,15 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none'):
     flipped: bool
         True if waveform was flipped.
     """
+    def mode(data):
+        n = max(10, len(data)//100)
+        order = 1
+        sdata = np.sort(data)
+        dsd = sdata[-1] - sdata[0]
+        mask = (sdata > sdata[0] + 0.01*dsd) & (sdata < sdata[0] + 0.99*dsd)
+        filtered = savgol_filter(sdata, n, order, 1)
+        return sdata[mask][np.argmin(filtered[mask])]
+    
     if eod.ndim == 2:
         time = eod[:, 0]
         eodw = eod[:, -1] if eod.shape[1] > 2 else eod[:, 1]
@@ -417,12 +435,12 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none'):
             time = np.arange(len(eod))/ratetime
         
     # subtract mean:
+    period = 1/freq
+    p_time = np.floor((time[-1] - time[0])/period)*period
+    mask = (time >= time[-1] - p_time)
     if coeffs is None:
-        period = 1/freq
-        p_time = np.floor((time[-1] - time[0])/period)*periods
-        mask = (time >= time[-1] - p_time)
         if eod.ndim == 2:
-            eod[:, 1] -= np.mean(eod[mask, 1])
+            eod[:, -1] -= np.mean(eod[mask, -1])
         else:
             eod -= np.mean(eod[mask])
 
@@ -462,6 +480,23 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none'):
             coeffs[k] *= np.exp(-1j*k*phi1)
     if eod.ndim == 2:
         eod[:, 0] = time
+        
+    # subtract baseline:
+    if baseline_mode.lower() == 'edge':
+        mask = (time >= -0.5*period) & (time <= 0.5*period)
+        aoffs = 0.5*(eodw[mask][0] + eodw[mask][-1])
+    elif baseline_mode.lower() == 'mean':
+        aoffs = np.mean(eodw[mask])
+    elif baseline_mode.lower() == 'mode':
+        aoffs = mode(eodw[mask])
+    else:
+        raise ValueError(f'ERROR in condition_pulse(): invalid baseline_mode "{baseline_mode}"! must be one of "edge", "mean" or "mode".')
+    if eod.ndim == 2:
+        eod[:, 1] -= aoffs
+        if eod.shape[1] > 2:
+            eod[:, -1] -= aoffs
+    else:
+        eod -= aoffs
     
     # return:
     r = [eod]
@@ -546,7 +581,7 @@ def analyze_wave_properties(eod, ratetime, freq):
     # variance and fit error:
     rms_sem = None
     if eod.ndim == 2 and eod.shape[1] > 2:
-        rms_sem = np.sqrt(np.mean(eod[mask, 2]**2.0))/pp_ampl
+        rms_sem = np.sqrt(np.mean(eod[mask, 2]**2))/pp_ampl
     rms_error = np.sqrt(np.mean((eod[mask, 1] - eod[mask, -1])**2.0))/pp_ampl
     
     return pp_ampl, rel_max_ampl, distance, min_distance, rms_sem, rms_error
@@ -771,7 +806,8 @@ def analyze_wave_spectrum(freq, coeffs, n_phase_harmonics=8):
 
     
 def analyze_wave(eod, ratetime, freq, coeffs=None,
-                 max_harmonics=20, flip_wave='none', thresh_frac=0.05,
+                 max_harmonics=20, flip_wave='none',
+                 baseline_mode='mode', thresh_frac=0.05,
                  n_phase_harmonics=8):
     """Full analysis of the EOD waveform of a wave fish.
     
@@ -802,6 +838,13 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
         - 'auto' flip waveform such that the larger extremum is positive.
         - 'flip' flip waveform.
         - 'none' do not flip waveform.
+    baseline_mode: "mean", "edge", "mode"
+        Method to compute baseline voltage:
+        "mean": mean of the amplitudes within one period.
+        "edge": mean of the leftmost and rightmost data point of one
+                period centered at the maximum.
+        "mode": mode of the distribution of the data values,
+                i.e. most common value, within one period.
     thresh_frac: float
         Threshold for detecting peaks and troughs as a fraction of
         the p-p amplitude.
@@ -926,7 +969,8 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     meod[:, -1] = eodw
 
     # subtract mean and flip:
-    meod, coeffs, flipped = condition_wave(meod, None, freq1, coeffs, flip_wave)
+    meod, coeffs, flipped = condition_wave(meod, None, freq1, coeffs,
+                                           flip_wave, baseline_mode)
     if has_spec:
         meod[:, 1] = meod[:, -1]
 
@@ -1882,7 +1926,8 @@ def extract_wave_args(cfg):
 
         
 def add_analyze_wave_config(cfg, max_harmonics=20, flip_wave='none',
-                            thresh_frac=0.05, n_phase_harmonics=8):
+                            baseline_mode='mode', thresh_frac=0.05,
+                            n_phase_harmonics=8):
     """Add all parameters needed for `analyze_wave()` as a new
     section to a configuration.
 
@@ -1896,6 +1941,7 @@ def add_analyze_wave_config(cfg, max_harmonics=20, flip_wave='none',
     cfg.add_section('Wave-type EOD analysis:')
     cfg.add('eodHarmonics', max_harmonics, '', 'Highest harmonics of the Fourier decomposition.')
     cfg.add('flipWaveEOD', flip_wave, '', 'Flip EOD of wave fish to make largest extremum positive (flip, none, or auto).')
+    cfg.add('waveEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "edge", "mean", or "mode".')
     cfg.add('waveEODThresholdFraction', 100*thresh_frac, '%', 'Threshold for detecting peaks and troughs in wave-type EODs as a fraction of the p-p amplitude.')
     cfg.add('waveEODPhaseHarmonics', n_phase_harmonics, '', 'Number of harmonics over which to compute the slope of the phases..')
 
@@ -1919,6 +1965,7 @@ def analyze_wave_args(cfg):
     """
     a = cfg.map(max_harmonics='eodHarmonics',
                 flip_wave='flipWaveEOD',
+                baseline_mode='waveEODBaseline',
                 thresh_frac='waveEODThresholdFraction',
                 n_phase_harmonics='waveEODPhaseHarmonics')
     a['thresh_frac'] *= 0.01

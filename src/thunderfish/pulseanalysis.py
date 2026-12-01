@@ -83,7 +83,7 @@ from .fakefish import pulsefish_waveform, pulsefish_spectrum
 
 
 def condition_pulse(eod, ratetime=None, sem=None, flip='none',
-                    baseline_mode='mean', baseline_frac=0.05,
+                    baseline_mode='edge', baseline_frac=0.05,
                     large_phase_frac=0.2, min_pulse_win=0.001):
     """Subtract offset, flip, shift, and cut out pulse EOD waveform.
     
@@ -113,11 +113,13 @@ def condition_pulse(eod, ratetime=None, sem=None, flip='none',
         Method to compute baseline voltage:
         "left": mean of leftmost `baseline_frac` data points.
         "right": mean of rightmost `baseline_frac` data points.
-        "mean": mean of both leftmost and rightmost `baseline_frac` data points.
+        "edge": mean of both leftmost and rightmost `baseline_frac` data points.
+        "mean": mean of the whole EOD trace.
         "mode": mode of the distribution of the data values,
         i.e. most common value.
     baseline_frac: float
-        Fraction of data points from which the amplitude offset is computed.
+        Fraction of data points from which the amplitude offset is computed
+        in "left", "right", or "edge" mode.
     large_phase_frac: float
         Minimum amplitude of a large phase as a fraction of the largest one.
     min_pulse_win: float
@@ -209,12 +211,14 @@ def condition_pulse(eod, ratetime=None, sem=None, flip='none',
         aoffs = np.mean(meod[:n_base])
     elif baseline_mode.lower() == 'right':
         aoffs = np.mean(meod[-n_base:])
-    elif baseline_mode.lower() == 'mean':
+    elif baseline_mode.lower() == 'edge':
         aoffs = 0.5*(np.mean(meod[:n_base]) + np.mean(meod[-n_base:]))
+    elif baseline_mode.lower() == 'mean':
+        aoffs = np.mean(meod)
     elif baseline_mode.lower() == 'mode':
         aoffs = mode(meod)
     else:
-        raise ValueError(f'ERROR in condition_pulse(): invalid baseline_mode "{baseline_mode}"! must be one of "left", "right", "mean" or "mode".')
+        raise ValueError(f'ERROR in condition_pulse(): invalid baseline_mode "{baseline_mode}"! must be one of "left", "right", "edge", "mean" or "mode".')
     meod -= aoffs
     
     # flip waveform:
@@ -1165,7 +1169,7 @@ def analyze_pulse_intervals(eod_times, ipi_cv_thresh=0.5,
 
             
 def analyze_pulse(eod, ratetime=None, eod_times=None,
-                  baseline_mode='mean', min_pulse_win=0.001,
+                  baseline_mode='edge', min_pulse_win=0.001,
                   start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
                   min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                   freq_resolution=1.0, fade_frac=0.0,
@@ -1193,7 +1197,8 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
         Method to compute baseline voltage:
         "left": mean of leftmost `baseline_frac` data points.
         "right": mean of rightmost `baseline_frac` data points.
-        "mean": mean of both leftmost and rightmost `baseline_frac` data points.
+        "edge": mean of both leftmost and rightmost `baseline_frac` data points.
+        "mean": mean of the whole EOD trace.
         "mode": mode of the distribution of the data values,
         i.e. most common value.
     min_pulse_win: float
@@ -1978,6 +1983,10 @@ def plot_pulse_eod(ax, eod_waveform, props, phases=None,
             ax.plot([l, r], [y, y], 'gray', lw=4, zorder=25)
             ax.plot(m, y, 'o', color='white', ms=3, zorder=26)
             label = f'{w:.2f}ms' if w >= 1 else f'{1000*w:.0f}\u00b5s'
+            if 'period' in props:
+                d = r - l
+                s = 1000*props['period'] - d
+                label += f', D/S={d/s:.2f}'
             ax.text(r + xfs, y, label,
                     va='center', zorder=100, fontsize=fontsize)
     # plot and annotate phases:
@@ -2882,7 +2891,7 @@ def load_pulse_times(file_handle):
     return pulse_times
 
         
-def add_analyze_pulse_config(cfg, baseline_mode='mean', min_pulse_win=0.001,
+def add_analyze_pulse_config(cfg, baseline_mode='edge', min_pulse_win=0.001,
                              start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
                              min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                              freq_resolution=1.0, fade_frac=0.0,
@@ -2900,18 +2909,18 @@ def add_analyze_pulse_config(cfg, baseline_mode='mean', min_pulse_win=0.001,
     See `analyze_pulse()` for details on the remaining arguments.
     """
     cfg.add_section('Pulse-type EOD analysis:')
-    cfg.add('eodPulseBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "left". "right", "mean", or "mode".')
-    cfg.add('eodMinPulseSnippet', min_pulse_win, 's', 'Minimum duration of cut out EOD snippets for a pulse fish.')
-    cfg.add('eodStartEndThresholdFactor', start_end_thresh_fac, '', 'Threshold for for start and end time of pulse EODs as a fraction of the p-p amplitude.')
-    cfg.add('eodPeakThresholdFactor', 100*peak_thresh_frac, '%', 'Threshold for detection of peaks and troughs in pulse EODs as a fraction of the p-p amplitude.')
-    cfg.add('eodMinimumDistance', min_dist, 's', 'Minimum distance between peaks and troughs in a EOD pulse.')
-    cfg.add('eodPulseWidthFraction', 100*width_frac, '%', 'The width of a pulse is measured at this fraction of the pulse height.')
-    cfg.add('eodExponentialFitFraction', 100*fit_frac, '%', 'An exponential function is fitted on the tail of a pulse starting at this fraction of the height of the last peak.')
-    cfg.add('eodPulseFrequencyResolution', freq_resolution, 'Hz', 'Frequency resolution of single pulse spectrum.')
-    cfg.add('eodPulseFadeFraction', 100*fade_frac, '%', 'Fraction of time of the EOD waveform snippet that is used to fade in and out to zero baseline.')
+    cfg.add('pulseEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "left". "right", "edge", "mean", or "mode".')
+    cfg.add('pulseEODMinSnippet', min_pulse_win, 's', 'Minimum duration of cut out EOD snippets for a pulse fish.')
+    cfg.add('pulseEODStartEndThresholdFactor', start_end_thresh_fac, '', 'Threshold for for start and end time of pulse EODs as a fraction of the p-p amplitude.')
+    cfg.add('pulseEODPeakThresholdFactor', 100*peak_thresh_frac, '%', 'Threshold for detection of peaks and troughs in pulse EODs as a fraction of the p-p amplitude.')
+    cfg.add('pulseEODMinimumDistance', min_dist, 's', 'Minimum distance between peaks and troughs in a EOD pulse.')
+    cfg.add('pulseEODWidthFraction', 100*width_frac, '%', 'The width of a pulse is measured at this fraction of the pulse height.')
+    cfg.add('pulseEODExponentialFitFraction', 100*fit_frac, '%', 'An exponential function is fitted on the tail of a pulse starting at this fraction of the height of the last peak.')
+    cfg.add('pulseEODFrequencyResolution', freq_resolution, 'Hz', 'Frequency resolution of single pulse spectrum.')
+    cfg.add('pulseEODFadeFraction', 100*fade_frac, '%', 'Fraction of time of the EOD waveform snippet that is used to fade in and out to zero baseline.')
     cfg.add('flipPulseEOD', flip_pulse, '', 'Flip EOD of pulse fish to make the first large peak positive (flip, none, or auto).')
-    cfg.add('eodMainPulseWidth', 100*main_pulse_frac, '%', 'Fraction of the absolute pulse waveform making up the main pulse.')
-    cfg.add('eodFitGaussians', fit_gaussians, '', 'Fit sum of Gaussians to pulse-type EOD waveform.')
+    cfg.add('pulseEODMainWidth', 100*main_pulse_frac, '%', 'Fraction of the absolute pulse waveform making up the main pulse.')
+    cfg.add('pulseEODFitGaussians', fit_gaussians, '', 'Fit sum of Gaussians to pulse-type EOD waveform.')
     cfg.add('ipiCVThresh', ipi_cv_thresh, '', 'If coefficient of variation of interpulse intervals is smaller than this threshold, then use all intervals for computing EOD frequency.')
     cfg.add('ipiPercentile', ipi_percentile, '%', 'Use only interpulse intervals shorter than this percentile to compute EOD frequency.')
 
@@ -2933,18 +2942,18 @@ def analyze_pulse_args(cfg):
         Dictionary with names of arguments of the `analyze_pulse()` function
         and their values as supplied by `cfg`.
     """
-    a = cfg.map(baseline_mode='eodPulseBaseline',
-                min_pulse_win='eodMinPulseSnippet',
-                start_end_thresh_fac='eodStartEndThresholdFactor',
-                peak_thresh_frac='eodPeakThresholdFactor',
-                min_dist='eodMinimumDistance',
-                width_frac='eodPulseWidthFraction',
-                fit_frac='eodExponentialFitFraction',
-                freq_resolution='eodPulseFrequencyResolution',
-                fade_frac='eodPulseFadeFraction',
+    a = cfg.map(baseline_mode='pulseEODBaseline',
+                min_pulse_win='pulseEODMinSnippet',
+                start_end_thresh_fac='pulseEODStartEndThresholdFactor',
+                peak_thresh_frac='pulseEODPeakThresholdFactor',
+                min_dist='pulseEODMinimumDistance',
+                width_frac='pulseEODWidthFraction',
+                fit_frac='pulseEODExponentialFitFraction',
+                freq_resolution='pulseEODFrequencyResolution',
+                fade_frac='pulseEODFadeFraction',
                 flip_pulse='flipPulseEOD',
-                main_pulse_frac='eodMainPulseWidth',
-                fit_gaussians='eodFitGaussians',
+                main_pulse_frac='pulseEODMainWidth',
+                fit_gaussians='pulseEODFitGaussians',
                 ipi_cv_thresh='ipiCVThresh',
                 ipi_percentile='ipiPercentile')
     a['peak_thresh_frac'] *= 0.01
