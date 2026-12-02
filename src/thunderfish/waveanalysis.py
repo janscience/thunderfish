@@ -420,9 +420,10 @@ def condition_wave(eod, ratetime, freq, coeffs=None, flip_wave='none',
         n = max(10, len(data)//100)
         order = 1
         sdata = np.sort(data)
+        filtered = savgol_filter(sdata, n, order, 1)
+        #return sdata[np.argmin(filtered)]
         dsd = sdata[-1] - sdata[0]
         mask = (sdata > sdata[0] + 0.01*dsd) & (sdata < sdata[0] + 0.99*dsd)
-        filtered = savgol_filter(sdata, n, order, 1)
         return sdata[mask][np.argmin(filtered[mask])]
     
     if eod.ndim == 2:
@@ -1264,7 +1265,7 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
     # amplitude axis:
     mask = (time >= xlim_l) & (time <= xlim_r)
     ymax = np.max(np.abs(eod[mask]))
-    ymin = -ymax if np.min(eod[mask]) < -0.01*ymax else -0.2*ymax 
+    ymin = -ymax if np.min(eod[mask]) < -0.1*ymax else -0.2*ymax 
     ax.set_ylim(1.2*ymin, 1.2*ymax)
     if unit:
         ax.set_ylabel(f'Amplitude [{unit}]')
@@ -1299,13 +1300,14 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
             w = r - l
             ax.plot([l, r], [y, y], 'gray', lw=4, zorder=25)
             ax.plot(m, y, 'o', color='white', ms=3, zorder=26)
-            label = ''
             if 'period' in props:
                 d = r - l
                 s = 1000*props['period'] - d
-                label += f'D/S={d/s:.2f}, '
-            label += f'{w:.2f}ms' if w >= 1 else f'{1000*w:.0f}\u00b5s'
-            ax.text(l - xfs, y, label, ha='right',
+                label = f'D/S={d/s:.2f}'
+                ax.text(l - xfs, y, label, ha='right',
+                        va='center', zorder=100, fontsize=fontsize)
+            label = f'{w:.2f}ms' if w >= 1 else f'{1000*w:.0f}\u00b5s'
+            ax.text(r + xfs, y, label,
                     va='center', zorder=100, fontsize=fontsize)
     # plot and annotate phases:
     if phases is not None and len(phases) > 0:
