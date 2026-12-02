@@ -258,6 +258,7 @@ def detect_eods(data, rate, power_freqs, power_times, powers,
             """
             unfilter_cutoff = cfg.value('unfilterCutoff')
             if unfilter_cutoff and unfilter_cutoff > 0:
+                frate = 1/(mean_eod[1, 0] - mean_eod[0, 0])
                 unfilter(mean_eod[:, 1], frate, unfilter_cutoff)
             mean_eod, props, phases, pulse, power = \
                 analyze_pulse(mean_eod, None, eod_ts, verbose=verbose-1,
