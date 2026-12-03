@@ -120,6 +120,8 @@ def collect_fish(files, simplify_file=False,
         """
         for file_path in files:
             _, _, _, _, ftype, _, ext = parse_filename(file_path)
+            if os.path.basename(file_path) == ftype + '.' + ext:
+                continue
             if ext == 'zip':
                 zf = ZipFile(file_path)
                 file_pathes = sorted(zf.namelist())

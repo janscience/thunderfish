@@ -1052,6 +1052,10 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     props['median'] = median
     props['left'] = left
     props['right'] = right
+    d = right - left
+    props['duration'] = d
+    props['dutycycle'] = d/period
+    props['dsratio'] = d/(period - d)
     props['phasethresh'] = thresh_frac
     props['nphases'] = len(phases['times'])
     props['thd'] = thd
@@ -1297,16 +1301,15 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
             m = 1000*props['median']
             l = 1000*props['left']
             r = 1000*props['right']
-            w = r - l
+            d = r - l
             ax.plot([l, r], [y, y], 'gray', lw=4, zorder=25)
             ax.plot(m, y, 'o', color='white', ms=3, zorder=26)
-            if 'period' in props:
-                d = r - l
-                s = 1000*props['period'] - d
-                label = f'D/S={d/s:.2f}'
-                ax.text(l - xfs, y, label, ha='right',
-                        va='center', zorder=100, fontsize=fontsize)
-            label = f'{w:.2f}ms' if w >= 1 else f'{1000*w:.0f}\u00b5s'
+            #s = period - d
+            # label = f'D/S={d/s:.2f}'
+            label = f'dc={100*d/period:.0f}%'
+            ax.text(l - xfs, y, label, ha='right',
+                    va='center', zorder=100, fontsize=fontsize)
+            label = f'{d:.2f}ms' if d >= 1 else f'{1000*d:.0f}\u00b5s'
             ax.text(r + xfs, y, label,
                     va='center', zorder=100, fontsize=fontsize)
     # plot and annotate phases:
@@ -1322,7 +1325,11 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
         ax.plot(times, amplitudes, **phase_style)
         # annotate period:
         ax.plot(times[0] + period, amplitudes[0], **phase_style)
-        ax.text(times[0] + period + xfs, amplitudes[0], f'T={period:.3g}ms',
+        if period < 1:
+            label = f'T={1000*period:.0f}\u00b5s'
+        else:
+            label = f'T={period:.3g}ms'
+        ax.text(times[0] + period + xfs, amplitudes[0], label,
                 va='center', zorder=100, fontsize=fontsize)
         # phase peaks and troughs:
         widths = phases['widths']
@@ -1353,7 +1360,7 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
             # position of phase label:
             nampl = amplitudes[i - 1 if i > 0 else i + 1]
             local_min = pampl < nampl
-            if i == 0:
+            if i == 0 and len(times) <= 2:
                 ax.text(ptime + xfs, pampl, label,
                         ha='left', va='center', zorder=100, fontsize=fontsize)
             else:
@@ -1672,6 +1679,9 @@ def save_wave_fish(eod_props, unit, basename, **kwargs):
     td.append('median', 'ms', '%.3f', value=wave_props, fac=1000)
     td.append('left', 'ms', '%.3f', value=wave_props, fac=1000)
     td.append('right', 'ms', '%.3f', value=wave_props, fac=1000)
+    td.append('duration', 'ms', '%.3f', value=wave_props, fac=1000)
+    td.append('dutycycle', '%', '%.1f', value=wave_props, fac=100)
+    td.append('dsratio', '', '%.3f', value=wave_props)
     td.append_section('phases')
     td.append('phasethresh', '%', '%.1f', value=wave_props, fac=100)
     td.append('nphases', '', '%d', value=wave_props)
@@ -1748,6 +1758,8 @@ def load_wave_fish(file_handle):
         props['median'] /= 1000
         props['left'] /= 1000
         props['right'] /= 1000
+        props['duration'] /= 1000
+        props['dutycycle'] /= 100
     return eod_props
 
 

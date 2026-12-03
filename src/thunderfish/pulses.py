@@ -1895,10 +1895,10 @@ def extract_mean_waveforms(data, rate, pos_inx, peak_inx, trough_inx,
             continue
         w = widths[labels == l]
         median_ipi = int(np.median(np.diff(pos_inx[labels == l])))
-        left = median_ipi//3
+        left = median_ipi//2
         right = median_ipi - left
         if left + right > max_width:
-            left = max_width//3
+            left = max_width//2
             right = max_width - left
         snippets = extract_snippets(data, pos_inx[labels == l], w,
                                     left, right, align)

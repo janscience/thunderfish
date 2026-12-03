@@ -182,17 +182,17 @@ def condition_pulse(eod, ratetime=None, sem=None, flip='none',
     else:
         peak_indices, _ = find_peaks(-data, height=0.7*min_ampl,
                                      distance=int(np.ceil(0.001/dt)))
-    main_idx = np.argmin(np.abs(peak_indices - len(data)//3))
+    main_idx = np.argmin(np.abs(peak_indices - len(data)//2))
     if main_idx > 0:
         l_idx = peak_indices[main_idx]
-        l_idx -= (peak_indices[main_idx] - peak_indices[main_idx - 1])//3
+        l_idx -= (peak_indices[main_idx] - peak_indices[main_idx - 1])//2
     if main_idx < len(peak_indices) - 1:
         r_idx = peak_indices[main_idx]
-        r_idx += 2*(peak_indices[main_idx + 1] - peak_indices[main_idx])//3
+        r_idx += (peak_indices[main_idx + 1] - peak_indices[main_idx])//2
     # cut out relevant signal:
     if time[r_idx - 1] - time[l_idx] < min_pulse_win:
         tmax = time[main_idx]
-        mask = (time >= tmax - min_pulse_win/3) & (time <= tmax + 2*min_pulse_win/3)
+        mask = (time >= tmax - min_pulse_win/2) & (time <= tmax + min_pulse_win/2)
         meod = meod[mask]
         time = time[mask]
         if eod.ndim == 2:
@@ -1299,7 +1299,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
           squared EOD waveform (energy).
         - right: The 95% percentile of the distribution of the
           squared EOD waveform (energy).
-        - pulserange:  pulse width that where 90% of the total energy
+        - duration:  pulse width where 90% of the total energy
           of the waveform is concentrated.
         - phasethresh: threshold for detecting peaks and troughs
           is this factor times p-p-amplitude.
@@ -1474,7 +1474,11 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     props['median'] = median
     props['left'] = left
     props['right'] = right
-    props['pulserange'] = right - left
+    props['duration'] = right - left
+    if eod_times is not None:
+        d = right - left
+        props['dutycycle'] = d/ipi_median
+        props['dsratio'] = d/(ipi_median - d)
     props['phasethresh'] = peak_thresh_frac
     props['nphases'] = len(phases['times']) if len(phases) > 0 else 0
     props['firstphase'] = phases['indices'][0] if len(phases) > 0 else 1
@@ -1979,14 +1983,16 @@ def plot_pulse_eod(ax, eod_waveform, props, phases=None,
             m = 1000*props['median']
             l = 1000*props['left']
             r = 1000*props['right']
-            w = r - l
+            d = r - l
             ax.plot([l, r], [y, y], 'gray', lw=4, zorder=25)
             ax.plot(m, y, 'o', color='white', ms=3, zorder=26)
-            label = f'{w:.2f}ms' if w >= 1 else f'{1000*w:.0f}\u00b5s'
             if 'period' in props:
-                d = r - l
-                s = 1000*props['period'] - d
-                label += f', D/S={d/s:.2f}'
+                #s = 1000*props['period'] - d
+                #label = f'D/S={d/s:.2f}'
+                label = f'dc={0.1*d/props['period']:.0f}%'
+                ax.text(l - xfs, y, label, ha='right',
+                        va='center', zorder=100, fontsize=fontsize)
+            label = f'{d:.2f}ms' if d >= 1 else f'{1000*d:.0f}\u00b5s'
             ax.text(r + xfs, y, label,
                     va='center', zorder=100, fontsize=fontsize)
     # plot and annotate phases:
@@ -2433,7 +2439,10 @@ def save_pulse_fish(eod_props, unit, basename, **kwargs):
     td.append('median', 'ms', '%.3f', value=pulse_props, fac=1000)
     td.append('left', 'ms', '%.3f', value=pulse_props, fac=1000)
     td.append('right', 'ms', '%.3f', value=pulse_props, fac=1000)
-    td.append('pulserange', 'ms', '%.3f', value=pulse_props, fac=1000)
+    td.append('duration', 'ms', '%.3f', value=pulse_props, fac=1000)
+    if 'dutycycle' in pulse_props[0]:
+        td.append('dutycycle', '%', '%.1f', value=pulse_props, fac=100)
+        td.append('dsratio', '', '%.3f', value=pulse_props)
     td.append_section('phases')
     td.append('phasethresh', '%', '%.2f', value=pulse_props, fac=100)
     td.append('nphases', '', '%d', value=pulse_props)
@@ -2518,7 +2527,9 @@ def load_pulse_fish(file_handle):
         props['median'] /= 1000
         props['left'] /= 1000
         props['right'] /= 1000
-        props['pulserange'] /= 1000
+        props['duration'] /= 1000
+        if 'dutycycle' in props:
+            props['dutycycle'] /= 100
         props['tau'] /= 1000
         props['taustart'] /= 1000
         props['firstphase'] = int(props['firstphase'])
