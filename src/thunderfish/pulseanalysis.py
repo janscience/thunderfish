@@ -1486,6 +1486,8 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     props['tau'] = tau
     props['taustart'] = tau_start
     props['peakfreq'] = peakfreq
+    if eod_times is not None:
+        props['peakEODfratio'] = peakfreq/eodf
     props['peakenergy'] = peakenergy
     props['troughfreq'] = troughfreq
     props['troughenergy'] = troughenergy
@@ -2453,6 +2455,7 @@ def save_pulse_fish(eod_props, unit, basename, **kwargs):
     td.append('taustart', 'ms', '%.3f', value=pulse_props, fac=1000)
     td.append_section('spectrum')
     td.append('peakfreq', 'Hz', '%.2f', value=pulse_props)
+    td.append('peakEODfratio', '%', '%.1f', value=pulse_props, fac=100)
     td.append('peakenergy', f'{unit}^2s/Hz', '%.3g', value=pulse_props)
     td.append('troughfreq', 'Hz', '%.2f', value=pulse_props)
     td.append('troughenergy', f'{unit}^2s/Hz', '%.3g', value=pulse_props)
@@ -2534,6 +2537,7 @@ def load_pulse_fish(file_handle):
         props['taustart'] /= 1000
         props['firstphase'] = int(props['firstphase'])
         props['lastphase'] = int(props['lastphase'])
+        props['peakEODfratio'] /= 100
     return eod_props
 
                         
