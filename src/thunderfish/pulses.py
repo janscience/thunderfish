@@ -2170,7 +2170,7 @@ def remove_sparse_detections(clusters, eod_widths, rate, T,
 
 
 def add_extract_pulsefish_config(cfg, frate=0.5e6, width_factor_shape=3,
-                                 width_factor_wave=8, max_width=0.03,
+                                 width_factor_wave=8, max_width=0.1,
                                  align='fourier'):
     """Add all parameters needed for extract_pulsefish() to a configuration.
 

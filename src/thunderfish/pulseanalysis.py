@@ -744,14 +744,16 @@ def exp_decay(t, tau, ampl, offs):
     return offs + ampl*np.exp(-t/tau)
 
             
-def analyze_pulse_tail(peak_index, eod, ratetime=None,
+def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
                        threshold=0.0, fit_frac=0.5, verbose=0):
     """ Fit exponential to last peak/trough of pulse EOD.
     
     Parameters
     ----------
-    peak_index: int
-        Index of last peak in `eod`.
+    first_index: int
+        Index of first phase in `eod`.
+    last_index: int
+        Index of last phase in `eod`.
     eod: 1-D or 2-D array
         The eod waveform to be analyzed.
         If an 1-D array, then this is the waveform and you
@@ -790,77 +792,114 @@ def analyze_pulse_tail(peak_index, eod, ratetime=None,
     else:
         time = np.arange(len(eod))/rate
     dt = np.mean(np.diff(time))
-    pi = peak_index
+    timed = np.arange(len(eod))*dt
+    # roll to index at minimum before first phase:
+    deod = np.diff(eod)
+    ddeod = np.diff(deod)
+    fi = first_index
+    li = last_index
+    fs = np.sign(eod[fi])
+    # minimum before first phase:
+    _, ti = detect_peaks(fs*eod, 0.001*fs*eod[fi])
+    fi0 = ti[ti < fi][-1] if np.sum(ti < fi) > 1 else np.argmin(fs*eod[:fi])
+    # two times position of largest second derivative before first phase:
+    fi1 = np.argmax(fs*ddeod[:fi])
+    fi1 = fi - 2*(fi - fi1)
+    if eod[fi]*eod[li] > 0:  # same signs, TODO: only if their amplitudes are small enough
+        fi = max(fi0, fi1)
+    li -= fi
+    eodd = np.roll(eod, -fi)
+    """
+    fig, axs = plt.subplots(3, 1, sharex=True)
+    axs[0].axvline(1000*time[fi], color='k', lw=3)
+    axs[0].axvline(1000*time[fi0], color='r')
+    axs[0].axvline(1000*time[fi1], color='g')
+    axs[0].plot(1000*time, eod)
+    axs[1].plot(1000*time[:-1], deod)
+    axs[2].plot(1000*time[:-2], ddeod)
+    plt.show()
+    """
     # positive or negative decay:
     sign = 1
-    eodpp = eod[pi:] - 0.5*threshold
-    eodpn = -eod[pi:] - 0.5*threshold
+    eodpp = eodd[li:] - 0.5*threshold
+    eodpn = -eodd[li:] - 0.5*threshold
     if np.sum(eodpn[eodpn > 0]) > np.sum(eodpp[eodpp > 0]):
         sign = -1
-    if sign*eod[pi] < 0:
-        pi += np.argmax(sign*eod[pi:])
-    pi_ampl = np.abs(eod[pi])
+    if sign*eodd[li] < 0:
+        li += np.argmax(sign*eodd[li:])
+    li_ampl = np.abs(eodd[li])
     # no sufficiently large initial value:
-    sampl = sign*eod[pi]*fit_frac
+    sampl = sign*eodd[li]*fit_frac
     if sampl <= threshold:
         if verbose > 0:
             print(f'exponential fit to tail of pulse failed: initial amplitude {sampl:.5f} smaller than threshold {threshold:.5f}')
         return np.nan, np.nan, None
     # no sufficiently long decay:
-    sinx = pi + np.argmax(sign*eod[pi:] < sampl)
-    n = 2*len(eod[sinx:])//3
+    sinx = li + np.argmax(sign*eodd[li:] < sampl)
+    n = 2*len(eodd[sinx:])//3
     if n < 10:
         if verbose > 0:
             print(f'exponential fit to tail of pulse failed: less than 10 samples {n}')
         return np.nan, np.nan, None
     # not decaying towards zero:
     max_line = sampl - (sampl - threshold)*np.arange(n)/n + 1e-8
-    above_frac = np.sum(sign*eod[sinx:sinx + n] > max_line)/n
+    above_frac = np.sum(sign*eodd[sinx:sinx + n] > max_line)/n
     if above_frac > 0.05:
         if verbose > 0:
             print(f'exponential fit to tail of pulse failed: not decaying towards zero {100*above_frac:.1f}% > 5%')
         return np.nan, np.nan, None
     # estimate tau:
-    thresh = eod[sinx]*np.exp(-1.0)
-    tau_inx = np.argmax(sign*eod[sinx:] < sign*thresh)
+    thresh = eodd[sinx]*np.exp(-1.0)
+    tau_inx = np.argmax(sign*eodd[sinx:] < sign*thresh)
     if tau_inx < 2:
         tau_inx = 2
     rinx = sinx + 6*tau_inx
-    if rinx > len(eod) - 1:
-        rinx = len(eod) - 1
+    if rinx > len(eodd) - 1:
+        rinx = len(eodd) - 1
         if rinx - sinx < 2*tau_inx:
             if verbose > 0:
                 print(f'exponential fit to tail of pulse failed: less samples {rinx - sinx} than two time constants 3*{tau_inx}')
             return np.nan, np.nan, None
-    tau = time[sinx + tau_inx] - time[sinx]
-    params = [tau, eod[sinx] - eod[rinx], eod[rinx]]
+    tau = timed[sinx + tau_inx] - timed[sinx]
+    params = [tau, eodd[sinx] - eodd[rinx], eodd[rinx]]
     try:
-        popt, pcov = curve_fit(exp_decay, time[sinx:rinx] - time[sinx],
-                               eod[sinx:rinx], params,
+        popt, pcov = curve_fit(exp_decay, timed[sinx:rinx] - timed[sinx],
+                               eodd[sinx:rinx], params,
                                bounds=([0.0, -np.inf, -np.inf], np.inf))
     except TypeError:
-        popt, pcov = curve_fit(exp_decay, time[sinx:rinx] - time[sinx],
-                               eod[sinx:rinx], params)
+        popt, pcov = curve_fit(exp_decay, timed[sinx:rinx] - timed[sinx],
+                               eodd[sinx:rinx], params)
     if popt[0] > 1.2*tau:
         tau_inx = int(np.round(popt[0]/dt))
         rinx = sinx + 6*tau_inx
-        if rinx > len(eod) - 1:
-            rinx = len(eod) - 1
+        if rinx > len(eodd) - 1:
+            rinx = len(eodd) - 1
         try:
-            popt, pcov = curve_fit(exp_decay, time[sinx:rinx] - time[sinx],
-                                   eod[sinx:rinx], popt,
+            popt, pcov = curve_fit(exp_decay, timed[sinx:rinx] - timed[sinx],
+                                   eodd[sinx:rinx], popt,
                                    bounds=([0.0, -np.inf, -np.inf], np.inf))
         except TypeError:
-            popt, pcov = curve_fit(exp_decay, time[sinx:rinx] - time[sinx],
-                                   eod[sinx:rinx], popt)
+            popt, pcov = curve_fit(exp_decay, timed[sinx:rinx] - timed[sinx],
+                                   eodd[sinx:rinx], popt)
     tau = popt[0]
-    tstart = time[sinx]
+    tstart = timed[sinx] + time[0]
     fit = np.zeros(len(eod))
     fit[:] = np.nan
-    fit[sinx:rinx] = exp_decay(time[sinx:rinx] - time[sinx], *popt)
+    fit[sinx:rinx] = exp_decay(timed[sinx:rinx] - timed[sinx], *popt)
+    """
+    plt.axvline(1000*timed[li], color='g')
+    plt.plot(1000*timed, eodd)
+    plt.plot(1000*timed, fit)
+    plt.show()
+    plt.axvline(1000*time[first_index], color='r')
+    plt.axvline(1000*time[last_index], color='g')
+    plt.plot(1000*time, eod)
+    plt.plot(1000*time, np.roll(fit, fi))
+    plt.show()
+    """
     if verbose > 0:
         print(f'exponential fit to tail of pulse: got time constant {1000*tau:.3f}ms')
-    return tau, tstart, fit
+    return tau, tstart, np.roll(fit, fi)
 
     
 def pulse_spectrum(eod, ratetime=None, freq_resolution=1.0, fade_frac=0.0):
@@ -1408,8 +1447,9 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     tau = np.nan
     tau_start = np.nan
     if len(phases) > 0 and len(phases['times']) > 1:
-        pi = np.argmin(np.abs(meod[:, 0] - phases['times'][-1]))
-        tau, tau_start, fit = analyze_pulse_tail(pi, meod, None,
+        fi = np.argmin(np.abs(meod[:, 0] - phases['times'][0]))
+        li = np.argmin(np.abs(meod[:, 0] - phases['times'][-1]))
+        tau, tau_start, fit = analyze_pulse_tail(fi, li, meod, None,
                                                  threshold=noise_thresh,
                                                  fit_frac=fit_frac,
                                                  verbose=verbose)
