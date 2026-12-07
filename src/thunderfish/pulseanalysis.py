@@ -794,6 +794,13 @@ def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
     dt = np.mean(np.diff(time))
     timed = np.arange(len(eod))*dt
     # roll to index at minimum before first phase:
+    fi = first_index
+    li = last_index
+    plt.axvline(1000*time[fi], color='r')
+    plt.axvline(1000*time[li], color='g')
+    plt.plot(1000*time, eod)
+    plt.show()
+    """
     deod = np.diff(eod)
     ddeod = np.diff(deod)
     fi = first_index
@@ -807,6 +814,7 @@ def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
     fi1 = fi - 2*(fi - fi1)
     if eod[fi]*eod[li] > 0:  # same signs, TODO: only if their amplitudes are small enough
         fi = max(fi0, fi1)
+    """
     li -= fi
     eodd = np.roll(eod, -fi)
     """
@@ -886,7 +894,6 @@ def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
     fit = np.zeros(len(eod))
     fit[:] = np.nan
     fit[sinx:rinx] = exp_decay(timed[sinx:rinx] - timed[sinx], *popt)
-    """
     plt.axvline(1000*timed[li], color='g')
     plt.plot(1000*timed, eodd)
     plt.plot(1000*timed, fit)
@@ -896,7 +903,6 @@ def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
     plt.plot(1000*time, eod)
     plt.plot(1000*time, np.roll(fit, fi))
     plt.show()
-    """
     if verbose > 0:
         print(f'exponential fit to tail of pulse: got time constant {1000*tau:.3f}ms')
     return tau, tstart, np.roll(fit, fi)
@@ -1447,7 +1453,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     tau = np.nan
     tau_start = np.nan
     if len(phases) > 0 and len(phases['times']) > 1:
-        fi = np.argmin(np.abs(meod[:, 0] - phases['times'][0]))
+        fi = np.argmin(np.abs(meod[:, 0] - (phases['times'][0] - 2*phases['widths'][0])))
         li = np.argmin(np.abs(meod[:, 0] - phases['times'][-1]))
         tau, tau_start, fit = analyze_pulse_tail(fi, li, meod, None,
                                                  threshold=noise_thresh,
