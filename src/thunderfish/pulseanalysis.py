@@ -2225,11 +2225,13 @@ def plot_pulse_eod(ax, eod_waveform, props, phases=None,
             if 'nsegments' in props:
                 n_segs = props['nsegments']
                 segs = f' (in {n_segs} segment{"s" if n_segs > 1 else ""})'
-            label += f'n = {props["n"]} {eods}{segs}\n'
+            label += f'$n$={props["n"]} {eods}{segs}\n'
         if 'flipped' in props and props['flipped']:
             label += 'flipped\n'
+        if 'ipicv' in props:
+            label += f'$CV_{{IPI}}$={100*props["ipicv"]:.2g} %\n'
         if 'polaritybalance' in props:
-            label += f'PB={100*props["polaritybalance"]:.0f} %\n'
+            label += f'$PB$={100*props["polaritybalance"]:.0f} %\n'
         # weigh left quadrants less:
         quadrants *= 2
         quadrants[quadrants[:, 1] > 0, 1] -= 1 
