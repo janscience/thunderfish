@@ -796,10 +796,12 @@ def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
     # roll to index at minimum before first phase:
     fi = first_index
     li = last_index
+    """
     plt.axvline(1000*time[fi], color='r')
     plt.axvline(1000*time[li], color='g')
     plt.plot(1000*time, eod)
     plt.show()
+    """
     """
     deod = np.diff(eod)
     ddeod = np.diff(deod)
@@ -894,6 +896,7 @@ def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
     fit = np.zeros(len(eod))
     fit[:] = np.nan
     fit[sinx:rinx] = exp_decay(timed[sinx:rinx] - timed[sinx], *popt)
+    """
     plt.axvline(1000*timed[li], color='g')
     plt.plot(1000*timed, eodd)
     plt.plot(1000*timed, fit)
@@ -903,6 +906,7 @@ def analyze_pulse_tail(first_index, last_index, eod, ratetime=None,
     plt.plot(1000*time, eod)
     plt.plot(1000*time, np.roll(fit, fi))
     plt.show()
+    """
     if verbose > 0:
         print(f'exponential fit to tail of pulse: got time constant {1000*tau:.3f}ms')
     return tau, tstart, np.roll(fit, fi)
@@ -1501,9 +1505,9 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
         props['times'] = eod_times + toffs
         props['EODf'] = eodf
         props['period'] = ipi_median
-        props['IPI-mean'] = ipi_mean
-        props['IPI-std'] = ipi_std
-        props['IPI-CV'] = ipi_std/ipi_mean
+        props['ipimean'] = ipi_mean
+        props['ipistd'] = ipi_std
+        props['ipicv'] = ipi_std/ipi_mean
     props['aoffs'] = aoffs
     props['ppampl'] = pp_ampl
     props['relmaxampl'] = rel_max_ampl
@@ -2467,6 +2471,9 @@ def save_pulse_fish(eod_props, unit, basename, **kwargs):
     td.append('flipped', '', '%d', value=pulse_props)
     td.append('EODf', 'Hz', '%7.2f', value=pulse_props)
     td.append('period', 'ms', '%7.2f', value=pulse_props, fac=1000)
+    td.append('ipimean', 'ms', '%7.2f', value=pulse_props, fac=1000)
+    td.append('ipistd', 'ms', '%7.3f', value=pulse_props, fac=1000)
+    td.append('ipicv', '%', '%6.3f', value=pulse_props, fac=100)
     td.append('aoffs', unit, '%.5g', value=pulse_props)
     td.append('ppampl', unit, '%.5g', value=pulse_props)
     td.append('relmaxampl', '%', '%.2f', value=pulse_props, fac=100)
@@ -2559,6 +2566,9 @@ def load_pulse_fish(file_handle):
         props['channel'] = int(props['channel'])
         props['n'] = int(props['n'])
         props['period'] /= 1000
+        props['ipimean'] /= 1000
+        props['ipistd'] /= 1000
+        props['ipicv'] /= 100
         props['relmaxampl'] /= 100
         props['ppdist'] /= 1000
         props['rmserror'] /= 100
