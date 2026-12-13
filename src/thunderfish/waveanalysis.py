@@ -1046,6 +1046,7 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     props['rmserror'] = rms_error
     props['ppdist'] = distance/period
     props['minppdist'] = min_distance/period
+    props['ppdutycycle'] = min_distance/period
     props['peakwidth'] = peak_width/period
     props['troughwidth'] = trough_width/period
     props['minwidth'] = min(peak_width, trough_width)/period
@@ -1674,6 +1675,7 @@ def save_wave_fish(eod_props, unit, basename, **kwargs):
     td.append_section('timing')
     td.append('ppdist', '%', '%.2f', value=wave_props, fac=100)
     td.append('minppdist', '%', '%.2f', value=wave_props, fac=100)
+    td.append('ppdutycycle', '%', '%.1f', value=wave_props, fac=100)
     td.append('peakwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('troughwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('minwidth', '%', '%.2f', value=wave_props, fac=100)
@@ -1749,6 +1751,7 @@ def load_wave_fish(file_handle):
         props['relmaxampl'] /= 100
         props['ppdist'] /= 100
         props['minppdist'] /= 100
+        props['ppdutycycle'] /= 100
         props['phasethresh'] /= 100
         props['nphases'] = int(props['nphases'])
         props['thd'] /= 100

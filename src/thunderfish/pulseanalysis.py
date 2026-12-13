@@ -1515,6 +1515,8 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
         props['noise'] = np.mean(meod[:, 2])/pp_ampl if pp_ampl > 0 else 1
     props['rmserror'] = rmserror
     props['ppdist'] = dist
+    if eod_times is not None:
+        props['ppdutycycle'] = dist/ipi_median
     props['startendthresh'] = start_end_thresh_fac
     props['tstart'] = tstart
     props['tend'] = tend
@@ -2486,6 +2488,8 @@ def save_pulse_fish(eod_props, unit, basename, **kwargs):
         td.append('clipped', '%', '%.2f', value=pulse_props, fac=100)
     td.append_section('timing')
     td.append('ppdist', 'ms', '%.3f', value=pulse_props, fac=1000)
+    if 'ppdutycycle' in pulse_props[0]:
+        td.append('ppdutycycle', '%', '%.1f', value=pulse_props, fac=100)
     td.append('startendthresh', '%', '%.2f', value=pulse_props, fac=100)
     td.append('tstart', 'ms', '%.3f', value=pulse_props, fac=1000)
     td.append('tend', 'ms', '%.3f', value=pulse_props, fac=1000)
@@ -2573,6 +2577,8 @@ def load_pulse_fish(file_handle):
         props['ipicv'] /= 100
         props['relmaxampl'] /= 100
         props['ppdist'] /= 1000
+        if 'ppdutycycle' in props:
+            props['ppdutycycle'] /= 100
         props['rmserror'] /= 100
         props['noise'] /= 100
         if 'clipped' in props:
