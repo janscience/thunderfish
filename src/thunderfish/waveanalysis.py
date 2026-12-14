@@ -1050,6 +1050,7 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     props['peakwidth'] = peak_width/period
     props['troughwidth'] = trough_width/period
     props['minwidth'] = min(peak_width, trough_width)/period
+    props['wdutycycle'] = min(peak_width, trough_width)/period
     props['median'] = median
     props['left'] = left
     props['right'] = right
@@ -1679,6 +1680,7 @@ def save_wave_fish(eod_props, unit, basename, **kwargs):
     td.append('peakwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('troughwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('minwidth', '%', '%.2f', value=wave_props, fac=100)
+    td.append('wdutycycle', '%', '%.1f', value=wave_props, fac=100)
     td.append_section('areas')
     td.append('median', 'ms', '%.3f', value=wave_props, fac=1000)
     td.append('left', 'ms', '%.3f', value=wave_props, fac=1000)
@@ -1762,6 +1764,7 @@ def load_wave_fish(file_handle):
         props['peakwidth'] /= 100
         props['troughwidth'] /= 100
         props['minwidth'] /= 100
+        props['wdutycycle'] /= 100
         props['median'] /= 1000
         props['left'] /= 1000
         props['right'] /= 1000

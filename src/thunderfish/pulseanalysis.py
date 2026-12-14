@@ -1521,6 +1521,8 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     props['tstart'] = tstart
     props['tend'] = tend
     props['width'] = tend - tstart
+    if eod_times is not None:
+        props['wdutycycle'] = (tend - tstart)/ipi_median
     props['totalarea'] = total_area
     props['polaritybalance'] = polarity_balance
     props['median'] = median
@@ -2494,6 +2496,8 @@ def save_pulse_fish(eod_props, unit, basename, **kwargs):
     td.append('tstart', 'ms', '%.3f', value=pulse_props, fac=1000)
     td.append('tend', 'ms', '%.3f', value=pulse_props, fac=1000)
     td.append('width', 'ms', '%.3f', value=pulse_props, fac=1000)
+    if 'wdutycycle' in pulse_props[0]:
+        td.append('wdutycycle', '%', '%.1f', value=pulse_props, fac=100)
     td.append_section('areas')
     td.append('totalarea', f'{unit}*ms', '%.4f', value=pulse_props, fac=1000)
     td.append('polaritybalance', '%', '%.2f', value=pulse_props, fac=100)
@@ -2584,6 +2588,8 @@ def load_pulse_fish(file_handle):
         if 'clipped' in props:
             props['clipped'] /= 100
         props['startendthresh'] /= 100
+        if 'wdutycycle' in props:
+            props['wdutycycle'] /= 100
         props['phasethresh'] /= 100
         props['nphases'] = int(props['nphases'])
         props['tstart'] /= 1000
