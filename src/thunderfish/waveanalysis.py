@@ -621,7 +621,7 @@ def analyze_wave_properties(eod, ratetime, freq, main_pulse_frac=0.9):
            median, left, right
 
     
-def analyze_wave_phases(eod, ratetime, freq, thresh_frac=0.05):
+def analyze_wave_phases(eod, ratetime, freq, peak_thresh_frac=0.05, startend_thresh_frac=0.01):
     """Characterize all phases of a wave-type EOD.
     
     Parameters
@@ -639,12 +639,20 @@ def analyze_wave_phases(eod, ratetime, freq, thresh_frac=0.05):
         rate in Hertz or the time array corresponding to `eod`.
     freq: float
         The frequency of the EOD.
-    thresh_frac: float
+    peak_thresh_frac: float
         Threshold for detecting peaks and troughs as a fraction of
         the p-p amplitude.
+    startend_thresh_frac: float or None
+        Threshold for detecting start and end time of EOD as a fraction of
+        the p-p amplitude.
+        If None, use `peak_thresh_frac`.
     
     Returns
     -------
+    tstart: float
+        Start time of EOD waveform, i.e. the first time it crosses over the zero line.
+    tend: float
+        End time of EOD waveform, i.e. the last time it falls under the zero line.
     phases: dict
         Dictionary with
     
@@ -667,13 +675,14 @@ def analyze_wave_phases(eod, ratetime, freq, thresh_frac=0.05):
     dt = np.mean(np.diff(time))
     period = 1/freq
 
-    # threshold:
+    # thresholds:
     mask = (time >= 0) & (time <= period)
     pp_ampl = np.max(eod[mask]) - np.min(eod[mask])
-    thresh = thresh_frac*pp_ampl
+    peak_thresh = peak_thresh_frac*pp_ampl
+    startend_thresh = peak_thresh if startend_thresh_frac is None else startend_thresh_frac*pp_ampl
 
     # find peaks and troughs:
-    peak_idx, trough_idx = detect_peaks(eod, thresh)
+    peak_idx, trough_idx = detect_peaks(eod, peak_thresh)
     pt_idx = np.sort(np.concatenate((peak_idx, trough_idx)))
 
     # maximum peak in first period after zero:
@@ -689,11 +698,14 @@ def analyze_wave_phases(eod, ratetime, freq, thresh_frac=0.05):
     zero_times = []
     p_time = 0
     sign_fac = 1
+    ti = None   # minimum trough
     i = 0
     for k in range(max_inx - 1, len(pt_idx)):
         idx = pt_idx[k]
         if time[idx] - max_time >= period - dt:
             break
+        if ti is None or eod[idx] < eod[ti]:
+            ti = idx
         n_idx = pt_idx[k + 1]
         th = 0.5*(eod[idx] + eod[n_idx])
         snippet = eod[idx:n_idx] - th
@@ -723,10 +735,19 @@ def analyze_wave_phases(eod, ratetime, freq, thresh_frac=0.05):
     phases = dict(indices=np.arange(len(times)) + 1,
                   times=np.array(times),
                   amplitudes=amplitudes,
-                  relamplitudes=amplitudes/amplitudes[0],
+                  relamplitudes=amplitudes/pp_ampl,
                   widths=np.array(widths),
                   zeros=np.array(zero_times))
-    return phases
+
+    # start and end time:
+    r_idx = ti + np.argmax(eod[ti:] > startend_thresh)
+    l_idx = ti - 1 - np.argmax(eod[:ti:-1] > startend_thresh)
+    tstart = time[r_idx]
+    tend = time[l_idx]
+    if tend < tstart:
+        tend += period
+    
+    return tstart, tend, phases
     
     
 def analyze_wave_spectrum(freq, coeffs, n_phase_harmonics=8):
@@ -839,9 +860,9 @@ def analyze_wave_spectrum(freq, coeffs, n_phase_harmonics=8):
     return spec, power, data_power, thd, peak_harmonics, db_diff, phase_slope
 
     
-def analyze_wave(eod, ratetime, freq, coeffs=None,
-                 max_harmonics=20, flip_wave='none',
-                 baseline_mode='min', thresh_frac=0.05,
+def analyze_wave(eod, ratetime, freq, coeffs=None, max_harmonics=20,
+                 flip_wave='none', baseline_mode='min',
+                 peak_thresh_frac=0.05, startend_thresh_frac=0.01,
                  n_phase_harmonics=8, main_pulse_frac=0.9):
     """Full analysis of the EOD waveform of a wave fish.
     
@@ -880,8 +901,11 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
                 period centered at the maximum.
         "mode": mode of the distribution of the data values,
                 i.e. most common value, within one period.
-    thresh_frac: float
+    peak_thresh_frac: float
         Threshold for detecting peaks and troughs as a fraction of
+        the p-p amplitude.
+    startend_thresh_frac: float
+        Threshold for detecting start and end time of EOD as a fraction of
         the p-p amplitude.
     n_phase_harmonics: int
         Number of harmonics over which to compute the slope of the phases.
@@ -1019,7 +1043,9 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
                                 main_pulse_frac=main_pulse_frac)
 
     # phases:
-    phases = analyze_wave_phases(meod, None, freq1, thresh_frac=thresh_frac)
+    tstart, tend, phases = analyze_wave_phases(meod, None, freq1,
+                                               peak_thresh_frac=peak_thresh_frac,
+                                               startend_thresh_frac=startend_thresh_frac)
     p_inx = np.argmax(phases['amplitudes'])
     peak_width = phases['widths'][p_inx]
     t_inx = np.argmin(phases['amplitudes'])
@@ -1047,10 +1073,14 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     props['ppdist'] = distance/period
     props['minppdist'] = min_distance/period
     props['ppdutycycle'] = min_distance/period
+    props['startendthresh'] = startend_thresh_frac
+    props['tstart'] = tstart
+    props['tend'] = tend
+    props['width'] = tend - tstart
+    props['wdutycycle'] = (tend - tstart)/period
     props['peakwidth'] = peak_width/period
     props['troughwidth'] = trough_width/period
     props['minwidth'] = min(peak_width, trough_width)/period
-    props['wdutycycle'] = min(peak_width, trough_width)/period
     props['median'] = median
     props['left'] = left
     props['right'] = right
@@ -1058,7 +1088,7 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     props['duration'] = d
     props['dutycycle'] = d/period
     props['dsratio'] = d/(period - d)
-    props['phasethresh'] = thresh_frac
+    props['phasethresh'] = peak_thresh_frac
     props['nphases'] = len(phases['times'])
     props['thd'] = thd
     props['peakharmonics'] = peak_harmonics
@@ -1333,7 +1363,7 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
             label = f'T={1000*period:.0f}\u00b5s'
         else:
             label = f'T={period:.3g}ms'
-        ax.text(times[0] + period + xfs, amplitudes[0], label,
+        ax.text(times[0] + period + 0.5*xfs, amplitudes[0], label,
                 va='center', zorder=100, fontsize=fontsize)
         # phase peaks and troughs:
         widths = phases['widths']
@@ -1353,19 +1383,16 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
                 ts = f'{ptime:.2f}ms'
             else:
                 ts = f'{ptime:.3g}ms'
-            if index == 1:
-                label += f'(@ {ts})'
+            if np.abs(relampl) < 0.05:
+                ps = f'{100*relampl:.1f}%'
             else:
-                if np.abs(relampl) < 0.05:
-                    ps = f'{100*relampl:.1f}%'
-                else:
-                    ps = f'{100*relampl:.0f}%'
-                label += f'({ps} @ {ts})'
+                ps = f'{100*relampl:.0f}%'
+            label += f'({ps} @ {ts})'
             # position of phase label:
             nampl = amplitudes[i - 1 if i > 0 else i + 1]
             local_min = pampl < nampl
             if i == 0 and len(times) <= 2:
-                ax.text(ptime + xfs, pampl, label,
+                ax.text(ptime + 0.5*xfs, pampl, label,
                         ha='left', va='center', zorder=100, fontsize=fontsize)
             else:
                 dy = 1.5*yfs
@@ -1677,10 +1704,14 @@ def save_wave_fish(eod_props, unit, basename, **kwargs):
     td.append('ppdist', '%', '%.2f', value=wave_props, fac=100)
     td.append('minppdist', '%', '%.2f', value=wave_props, fac=100)
     td.append('ppdutycycle', '%', '%.1f', value=wave_props, fac=100)
+    td.append('startendthresh', '%', '%.2f', value=wave_props, fac=100)
+    td.append('tstart', 'ms', '%.3f', value=wave_props, fac=1000)
+    td.append('tend', 'ms', '%.3f', value=wave_props, fac=1000)
+    td.append('width', 'ms', '%.3f', value=wave_props, fac=1000)
+    td.append('wdutycycle', '%', '%.1f', value=wave_props, fac=100)
     td.append('peakwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('troughwidth', '%', '%.2f', value=wave_props, fac=100)
     td.append('minwidth', '%', '%.2f', value=wave_props, fac=100)
-    td.append('wdutycycle', '%', '%.1f', value=wave_props, fac=100)
     td.append_section('areas')
     td.append('median', 'ms', '%.3f', value=wave_props, fac=1000)
     td.append('left', 'ms', '%.3f', value=wave_props, fac=1000)
@@ -1754,6 +1785,11 @@ def load_wave_fish(file_handle):
         props['ppdist'] /= 100
         props['minppdist'] /= 100
         props['ppdutycycle'] /= 100
+        props['startendthresh'] /= 100
+        props['tstart'] /= 1000
+        props['tend'] /= 1000
+        props['width'] /= 1000
+        props['wdutycycle'] /= 100
         props['phasethresh'] /= 100
         props['nphases'] = int(props['nphases'])
         props['thd'] /= 100
@@ -1764,7 +1800,6 @@ def load_wave_fish(file_handle):
         props['peakwidth'] /= 100
         props['troughwidth'] /= 100
         props['minwidth'] /= 100
-        props['wdutycycle'] /= 100
         props['median'] /= 1000
         props['left'] /= 1000
         props['right'] /= 1000
@@ -2020,7 +2055,9 @@ def extract_wave_args(cfg):
 
         
 def add_analyze_wave_config(cfg, max_harmonics=20, flip_wave='none',
-                            baseline_mode='min', thresh_frac=0.05,
+                            baseline_mode='min',
+                            startend_thresh_frac=0.01,
+                            peak_thresh_frac=0.05,
                             n_phase_harmonics=8, main_pulse_frac=0.9):
     """Add all parameters needed for `analyze_wave()` as a new
     section to a configuration.
@@ -2036,7 +2073,8 @@ def add_analyze_wave_config(cfg, max_harmonics=20, flip_wave='none',
     cfg.add('eodHarmonics', max_harmonics, '', 'Highest harmonics of the Fourier decomposition.')
     cfg.add('flipWaveEOD', flip_wave, '', 'Flip EOD of wave fish to make largest extremum positive (flip, none, or auto).')
     cfg.add('waveEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "edge", "mean", "min", or "mode".')
-    cfg.add('waveEODThresholdFraction', 100*thresh_frac, '%', 'Threshold for detecting peaks and troughs in wave-type EODs as a fraction of the p-p amplitude.')
+    cfg.add('waveEODStartEndThresholdFactor', startend_thresh_frac, '', 'Threshold for start and end time of wave EODs as a fraction of the p-p amplitude.')
+    cfg.add('waveEODPeakThresholdFactor', 100*peak_thresh_frac, '%', 'Threshold for detection of peaks and troughs in wave EODs as a fraction of the p-p amplitude.')
     cfg.add('waveEODPhaseHarmonics', n_phase_harmonics, '', 'Number of harmonics over which to compute the slope of the phases..')
     cfg.add('waveEODMainWidth', 100*main_pulse_frac, '%', 'Fraction of the squared waveform making up the main pulse.')
 
@@ -2061,10 +2099,12 @@ def analyze_wave_args(cfg):
     a = cfg.map(max_harmonics='eodHarmonics',
                 flip_wave='flipWaveEOD',
                 baseline_mode='waveEODBaseline',
-                thresh_frac='waveEODThresholdFraction',
+                startend_thresh_frac='waveEODStartEndThresholdFactor',
+                peak_thresh_frac='waveEODPeakThresholdFactor',
                 n_phase_harmonics='waveEODPhaseHarmonics',
                 main_pulse_frac='waveEODMainWidth')
-    a['thresh_frac'] *= 0.01
+    a['peak_thresh_frac'] *= 0.01
+    a['startend_thresh_frac'] *= 0.01
     a['main_pulse_frac'] *= 0.01
     return a
 

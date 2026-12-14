@@ -469,6 +469,7 @@ def analyze_pulse_phases(peak_thresh, startend_thresh,
     # flatten and keep maximum and minimum phase:
     max_idx = np.argmax(eod)
     min_idx = np.argmin(eod)
+    pp_ampl = eod[max_idx] - eod[min_idx]
     rmidx = np.unique([k for kk in rmidx for k in kk
                        if phase_list[k] != max_idx and phase_list[k] != min_idx])
     # delete:
@@ -518,7 +519,7 @@ def analyze_pulse_phases(peak_thresh, startend_thresh,
     phases = dict(indices=np.arange(len(phase_list)) + 1 - p1i,
                   times=time[phase_list],
                   amplitudes=amplitudes,
-                  relamplitudes=amplitudes/max_ampl,
+                  relamplitudes=amplitudes/pp_ampl,
                   widths=width_list,
                   areas=phase_areas,
                   relareas=phase_areas/total_area,
@@ -1219,7 +1220,7 @@ def analyze_pulse_intervals(eod_times, ipi_cv_thresh=0.5,
             
 def analyze_pulse(eod, ratetime=None, eod_times=None,
                   baseline_mode='edge', min_pulse_win=0.001,
-                  start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
+                  startend_thresh_frac=0.01, peak_thresh_frac=0.002,
                   min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                   freq_resolution=1.0, fade_frac=0.0,
                   flip_pulse='none', main_pulse_frac=0.9,
@@ -1252,7 +1253,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
         i.e. most common value.
     min_pulse_win: float
         The minimum size of cut-out EOD waveform.
-    start_end_thresh_fac: float
+    startend_thresh_frac: float
         Set the threshold for the start and end time to the p-p amplitude
         times this factor.
     peak_thresh_frac: float
@@ -1436,10 +1437,10 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
                                  main_pulse_frac=main_pulse_frac)
 
     # threshold for start and end time:
-    start_end_thresh = pp_ampl*start_end_thresh_fac
-    if start_end_thresh < 2*noise_thresh:
-        start_end_thresh = 2*noise_thresh
-        start_end_thresh_fac = start_end_thresh/pp_ampl if pp_ampl > 0 else 1
+    startend_thresh = pp_ampl*startend_thresh_frac
+    if startend_thresh < 2*noise_thresh:
+        startend_thresh = 2*noise_thresh
+        startend_thresh_frac = startend_thresh/pp_ampl if pp_ampl > 0 else 1
 
     # threshold for peak detection:
     peak_thresh = pp_ampl*peak_thresh_frac
@@ -1449,7 +1450,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
             
     # characterize EOD phases:
     tstart, tend, phases = analyze_pulse_phases(peak_thresh,
-                                                start_end_thresh, meod,
+                                                startend_thresh, meod,
                                                 min_dist=min_dist,
                                                 width_frac=width_frac)
         
@@ -1517,7 +1518,7 @@ def analyze_pulse(eod, ratetime=None, eod_times=None,
     props['ppdist'] = dist
     if eod_times is not None:
         props['ppdutycycle'] = dist/ipi_median
-    props['startendthresh'] = start_end_thresh_fac
+    props['startendthresh'] = startend_thresh_frac
     props['tstart'] = tstart
     props['tend'] = tend
     props['width'] = tend - tstart
@@ -2089,6 +2090,10 @@ def plot_pulse_eod(ax, eod_waveform, props, phases=None,
             ax.plot(ptime, pampl, **phase_style)
             # text for phase label:
             label = f'P{index:.0f}'
+            if np.abs(relampl) < 0.05:
+                ps = f'{100*relampl:.1f}%'
+            else:
+                ps = f'{100*relampl:.0f}%'
             if index != 1 and not local_phase:
                 if np.abs(ptime) < 1:
                     ts = f'{1000*ptime:.0f}\u00b5s'
@@ -2096,11 +2101,9 @@ def plot_pulse_eod(ax, eod_waveform, props, phases=None,
                     ts = f'{ptime:.2f}ms'
                 else:
                     ts = f'{ptime:.3g}ms'
-                if np.abs(relampl) < 0.05:
-                    ps = f'{100*relampl:.1f}%'
-                else:
-                    ps = f'{100*relampl:.0f}%'
                 label += f'({ps} @ {ts})'
+            else:
+                label += f'({ps})'
             # position of phase label:
             ltime = ptime
             lampl = pampl
@@ -2587,14 +2590,14 @@ def load_pulse_fish(file_handle):
         props['noise'] /= 100
         if 'clipped' in props:
             props['clipped'] /= 100
+        props['tstart'] /= 1000
+        props['tend'] /= 1000
+        props['width'] /= 1000
         props['startendthresh'] /= 100
         if 'wdutycycle' in props:
             props['wdutycycle'] /= 100
         props['phasethresh'] /= 100
         props['nphases'] = int(props['nphases'])
-        props['tstart'] /= 1000
-        props['tend'] /= 1000
-        props['width'] /= 1000
         props['totalarea'] /= 1000
         props['polaritybalance'] /= 100
         props['median'] /= 1000
@@ -2977,7 +2980,7 @@ def load_pulse_times(file_handle):
 
         
 def add_analyze_pulse_config(cfg, baseline_mode='edge', min_pulse_win=0.001,
-                             start_end_thresh_fac=0.01, peak_thresh_frac=0.002,
+                             startend_thresh_frac=0.01, peak_thresh_frac=0.002,
                              min_dist=50.0e-6, width_frac=0.5, fit_frac=0.5,
                              freq_resolution=1.0, fade_frac=0.0,
                              flip_pulse='none', main_pulse_frac=0.9,
@@ -2996,7 +2999,7 @@ def add_analyze_pulse_config(cfg, baseline_mode='edge', min_pulse_win=0.001,
     cfg.add_section('Pulse-type EOD analysis:')
     cfg.add('pulseEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "left". "right", "edge", "mean", or "mode".')
     cfg.add('pulseEODMinSnippet', min_pulse_win, 's', 'Minimum duration of cut out EOD snippets for a pulse fish.')
-    cfg.add('pulseEODStartEndThresholdFactor', start_end_thresh_fac, '', 'Threshold for for start and end time of pulse EODs as a fraction of the p-p amplitude.')
+    cfg.add('pulseEODStartEndThresholdFactor', startend_thresh_frac, '', 'Threshold for start and end time of pulse EODs as a fraction of the p-p amplitude.')
     cfg.add('pulseEODPeakThresholdFactor', 100*peak_thresh_frac, '%', 'Threshold for detection of peaks and troughs in pulse EODs as a fraction of the p-p amplitude.')
     cfg.add('pulseEODMinimumDistance', min_dist, 's', 'Minimum distance between peaks and troughs in a EOD pulse.')
     cfg.add('pulseEODWidthFraction', 100*width_frac, '%', 'The width of a pulse is measured at this fraction of the pulse height.')
@@ -3029,7 +3032,7 @@ def analyze_pulse_args(cfg):
     """
     a = cfg.map(baseline_mode='pulseEODBaseline',
                 min_pulse_win='pulseEODMinSnippet',
-                start_end_thresh_fac='pulseEODStartEndThresholdFactor',
+                startend_thresh_frac='pulseEODStartEndThresholdFactor',
                 peak_thresh_frac='pulseEODPeakThresholdFactor',
                 min_dist='pulseEODMinimumDistance',
                 width_frac='pulseEODWidthFraction',
@@ -3041,6 +3044,7 @@ def analyze_pulse_args(cfg):
                 fit_gaussians='pulseEODFitGaussians',
                 ipi_cv_thresh='ipiCVThresh',
                 ipi_percentile='ipiPercentile')
+    a['startend_thresh_frac'] *= 0.01
     a['peak_thresh_frac'] *= 0.01
     a['width_frac'] *= 0.01
     a['fit_frac'] *= 0.01
