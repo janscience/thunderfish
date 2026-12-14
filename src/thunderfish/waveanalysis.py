@@ -1062,7 +1062,7 @@ def analyze_wave(eod, ratetime, freq, coeffs=None,
     props['thd'] = thd
     props['peakharmonics'] = peak_harmonics
     props['peakfreq'] = peak_harmonics*freq1
-    props['peakEODfratio'] = peak_harmonics
+    props['eodfpeakratio'] = 1/peak_harmonics
     props['power2'] = spec[1, 4]
     props['dbdiff'] = db_diff
     props['phaseslope'] = phase_slope
@@ -1693,7 +1693,7 @@ def save_wave_fish(eod_props, unit, basename, **kwargs):
     td.append('thd', '%', '%.2f', value=wave_props, fac=100)
     td.append('peakharmonics', '', '%d', value=wave_props)
     td.append('peakfreq', 'Hz', '%7.2f', value=wave_props)
-    td.append('peakEODfratio', '%', '%.1f', value=wave_props, fac=100)
+    td.append('eodfpeakratio', '%', '%.1f', value=wave_props, fac=100)
     td.append('power2', 'dB', '%7.2f', value=wave_props)
     td.append('dbdiff', 'dB', '%7.2f', value=wave_props)
     td.append('phaseslope', '', '%.3f', value=wave_props)
@@ -1767,7 +1767,7 @@ def load_wave_fish(file_handle):
         props['right'] /= 1000
         props['duration'] /= 1000
         props['dutycycle'] /= 100
-        props['peakEODfratio'] /= 100
+        props['eodfpeakratio'] /= 100
     return eod_props
 
 
