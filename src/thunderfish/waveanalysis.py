@@ -685,11 +685,11 @@ def analyze_wave_phases(eod, ratetime, freq, peak_thresh_frac=0.05, startend_thr
     peak_idx, trough_idx = detect_peaks(eod, peak_thresh)
     pt_idx = np.sort(np.concatenate((peak_idx, trough_idx)))
 
-    # maximum peak in first period after zero:
-    pt_pidx = pt_idx[(time[pt_idx] >= -0.25*period) & (time[pt_idx] < 0.75*period)]
-    pi = np.argmax(eod[pt_pidx])
-    max_inx = np.nonzero(pt_idx == pt_pidx[pi])[0][0]
-    max_time = time[pt_idx[max_inx]]
+    # maximum peak in period around zero:
+    mask = (time >= -0.25*period) & (time < 0.75*period)
+    pi = np.argmax(mask) + np.argmax(eod[mask])
+    max_inx = np.nonzero(pt_idx == pi)[0][0]
+    max_time = time[pi]
 
     # analyse phases:
     times = []
@@ -741,9 +741,12 @@ def analyze_wave_phases(eod, ratetime, freq, peak_thresh_frac=0.05, startend_thr
 
     # start and end time:
     r_idx = ti + np.argmax(eod[ti:] > startend_thresh)
-    l_idx = ti - 1 - np.argmax(eod[:ti:-1] > startend_thresh)
+    l_idx = ti - 1 - np.argmax(eod[ti::-1] > startend_thresh)
     tstart = time[r_idx]
     tend = time[l_idx]
+    while tstart > time[pi]:
+        tstart -= period
+        tend -= period
     if tend < tstart:
         tend += period
     
@@ -1329,6 +1332,14 @@ def plot_wave_eod(ax, eod_waveform, props, phases=None,
         ax.fill_between(time, eod + std_eod, eod - std_eod,
                         zorder=20, **sem_style)
     if props is not None:
+        # mark start and end:
+        if 'tstart' in props:
+            h = 0.05*(ymax - ymin)
+            ax.plot([1000*props['tstart'], 1000*props['tstart']], [-h, h],
+                    color='k', lw=0.5, zorder=25)
+        if 'tend' in props:
+            ax.plot([1000*props['tend'], 1000*props['tend']], [-h, h],
+                    color='k', lw=0.5, zorder=25)
         # mark cumulative:
         if 'median' in props:
             y = ymin
