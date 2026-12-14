@@ -193,6 +193,31 @@ def save_configuration(cfg, config_file):
         cfg.write(config_file)
 
 
+def find_recording(recording, meta_recordings):
+    """ Find row of a recording in metadata table.
+
+    Parameters
+    ----------
+    recording: str
+        Path and name of a recording file.
+    meta_recordings: list of str
+        List of recordings where to find `recording`.
+
+    Returns
+    -------
+    row: int
+        Index in `meta_recordings` where `recording` was found. Otherwise -1.
+    """
+    rec = Path(recording)
+    if meta_recordings is not None:
+        for i in range(len(meta_recordings)):
+            if meta_recordings[i] == recording or \
+               meta_recordings[i] == rec.name or \
+               meta_recordings[i] == rec.stem:
+                return i
+    return -1
+
+
 def remove_eod_files(output_basename, verbose, cfg):
     """Remove all files from previous runs of thunderfish
     """
@@ -913,6 +938,7 @@ def plot_eod_subplots(base_name, multi_pdf, subplots, title, raw_data,
 
 
 def thunderfish_plot(files, data_path=None, load_kwargs={},
+                     meta_table=None, meta_recordings=None,
                      all_eods=False, spec_plots='auto', skip_bad=True,
                      title_str='{name}', save_plot=False, multi_pdf=None,
                      save_subplots='', log_freq=False,
@@ -928,6 +954,10 @@ def thunderfish_plot(files, data_path=None, load_kwargs={},
         Path where to find the raw data.
     load_kwargs: dict
         Key-word arguments for the `load_data()` function.
+    meta_table: TableData
+        Table with additional metadata. Each row is for one recording.
+    meta_recordings: list of str
+        For each row in `meta_table` the name of the recording.
     all_eods: bool
         If True, plot all EOD waveforms.
     spec_plots: bool or 'auto'
@@ -993,6 +1023,9 @@ def thunderfish_plot(files, data_path=None, load_kwargs={},
     data, rate, idx0, idx1, info_dict = \
         load_recording(data_path, channel, load_kwargs,
                        eod_props, verbose-1)
+    row = find_recording(info_dict['path'], meta_recordings)
+    if row >= 0:
+        info_dict.update(**meta_table.row_dict(row))
     if data is None:
         save_subplots = save_subplots.replace('r', '')
         save_subplots = save_subplots.replace('t', '')
@@ -1059,14 +1092,14 @@ def thunderfish_plot(files, data_path=None, load_kwargs={},
     return None
 
                 
-def thunderfish(filename, load_kwargs, cfg, channel=0,
-                time=None, time_file=False,
-                mode='wp', log_freq=False, min_freq=0.0, max_freq=3000,
-                save_data=False, zip_file=False,
-                all_eods=False, spec_plots='auto', skip_bad=True,
-                title_str='{name}', save_plot=False, multi_pdf=None, save_subplots='',
-                output_folder='.', keep_path=False,
-                verbose=0, plot_level=0):
+def thunderfish(filename, load_kwargs, cfg, channel=0, time=None,
+                time_file=False, meta_table=None,
+                meta_recordings=None, mode='wp', log_freq=False,
+                min_freq=0.0, max_freq=3000, save_data=False,
+                zip_file=False, all_eods=False, spec_plots='auto',
+                skip_bad=True, title_str='{name}', save_plot=False,
+                multi_pdf=None, save_subplots='', output_folder='.',
+                keep_path=False, verbose=0, plot_level=0):
     """Automatically detect and analyze all EOD waveforms in a short recording.
 
     Parameters
@@ -1084,6 +1117,10 @@ def thunderfish(filename, load_kwargs, cfg, channel=0,
         overwrites "windowPosition" in cofiguration file.
     time_file: bool
         If `True` add time of analysis window to output file names.
+    meta_table: TableData
+        Table with additional metadata. Each row is for one recording.
+    meta_recordings: list of str
+        For each row in `meta_table` the name of the recording.
     mode: 'w', 'p', 'P', 'wp', or 'wP'
         Analyze wavefish ('w'), all pulse fish ('p'), or largest pulse
         fish only ('P').
@@ -1166,6 +1203,9 @@ def thunderfish(filename, load_kwargs, cfg, channel=0,
             if part == all_data.filepath.name:
                 break
             info_dict[f'part{k + offs}'] = part
+        row = find_recording(info_dict['path'], meta_recordings)
+        if row >= 0:
+            info_dict.update(**meta_table.row_dict(row))
     except IOError as e:
         return f'{filename}: failed to open file:' + str(e)
     # select channel:
@@ -1366,7 +1406,9 @@ def main(cargs=None):
     parser.add_argument('-P', dest='save_subplots', default='', type=str, metavar='rtpwsed',
                         help='show or save subplots separately: r) recording with analysis window, t) data trace with detected pulse fish, p) power spectrum with detected wave fish, w/W) mean EOD waveform, s/S) EOD spectrum, e/E) EOD waveform and spectra, d) the default summary plot. Capital letters produce a single multipage pdf containing plots of all detected fish')
     parser.add_argument('--title', default='{species}{name}{chanstr}{time}', type=str,
-                        help='title string for plots with fields {path}, {part1}, {part2}, ..., {name}, {species}, {channel}, {chanstr}, and {time}')
+                        help='title string for plots with fields {path}, {part1}, {part2}, ..., {name}, {species}, {channel}, {chanstr}, {time}, {METACOL}. METACOL is any column name of a metadata table provided by -I')
+    parser.add_argument('-I', dest='meta_file', metavar='FILE:REC', default='', type=str,
+                        help='read row from metadata table in FILE matching recording in colum REC. Colums can be used for the plot title.')
     parser.add_argument('-d', dest='rawdata_path', default='.', type=str, metavar='PATH',
                         help='path to raw EOD recordings needed for plotting based on analysis results')
     parser.add_argument('-j', dest='jobs', nargs='?', type=int, default=None, const=0,
@@ -1492,6 +1534,31 @@ def main(cargs=None):
     else:
         log_freq = False
 
+    # read in meta file:
+    meta_table = None
+    meta_recordings = None
+    if len(args.meta_file) > 0:
+        mds = args.meta_file.split(':')
+        meta_data = mds[0]
+        if not os.path.isfile(meta_data):
+            print(f'meta data file "{meta_data}" not found.')
+            exit()
+        meta_table = TableData(meta_data)
+        if len(mds) < 2:
+            print(f'no recording column specified for the table in "{meta_data}". Choose one of')
+            for k in meta_table.keys():
+                print(' ', k)
+            exit()
+        rec_col = mds[1]
+        if rec_col not in meta_table:
+            print(f'{rec_col} is not a valid key for the table in {meta_data}. Choose one of')
+            for k in meta_table.keys():
+                print(' ', k)
+            exit()
+        else:
+            meta_recordings = meta_table[:, rec_col]
+            del meta_table[:, rec_col]
+
     # check if all input files are results:
     exts = TableData.ext_formats.values()
     results = True
@@ -1518,14 +1585,16 @@ def main(cargs=None):
 
     # run on pool:
     pool_args = (results, load_kwargs, cfg, args.channel, args.time,
-                 args.time_file, args.mode, log_freq, min_freq,
-                 max_freq, args.save_data, args.zip_file,
-                 args.all_eods, spec_plots, args.skip_bad, args.title,
-                 args.save_plot, multi_pdf, args.save_subplots,
-                 args.outpath, args.keep_path, v-1, plot_level)
+                 args.time_file, meta_table, meta_recordings, args.mode,
+                 log_freq, min_freq, max_freq, args.save_data,
+                 args.zip_file, args.all_eods, spec_plots,
+                 args.skip_bad, args.title, args.save_plot, multi_pdf,
+                 args.save_subplots, args.outpath, args.keep_path,
+                 v-1, plot_level)
     if results:
         pool_args = (results, args.rawdata_path, load_kwargs,
-                     args.all_eods, spec_plots, args.skip_bad, args.title,
+                     meta_table, meta_recordings, args.all_eods,
+                     spec_plots, args.skip_bad, args.title,
                      args.save_plot, multi_pdf, args.save_subplots,
                      log_freq, min_freq, max_freq, args.outpath,
                      args.keep_path, v)

@@ -23,6 +23,7 @@ from .eodanalysis import load_species_waveforms, add_species_config
 from .eodanalysis import add_eod_quality_config
 from .eodanalysis import adjust_eodf
 from .eodanalysis import parse_filename
+from .thunderfish import find_recording
 
 
 def collect_fish(files, simplify_file=False,
@@ -134,25 +135,6 @@ def collect_fish(files, simplify_file=False,
                 yield None, file_path, ftype[:-4]
             else:
                 continue
-
-            
-    def find_recording(recording, meta_recordings):
-        """ Find row of a recording in meta data.
-
-        Parameters
-        ----------
-        recording: string
-            Path and base name of a recording.
-        meta_recordings: list of string
-            List of meta data recordings where to find `recording`.
-        """
-        if meta_data is not None:
-            rec = os.path.splitext(os.path.basename(recording))[0]
-            for i in range(len(meta_recordings)):
-                # TODO: strip extension!
-                if rec == meta_recordings[i]:
-                    return i
-        return -1
         
     # prepare meta recodings names:
     meta_recordings_used = None
