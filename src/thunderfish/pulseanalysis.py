@@ -2999,7 +2999,7 @@ def add_analyze_pulse_config(cfg, baseline_mode='edge', min_pulse_win=0.001,
     cfg.add_section('Pulse-type EOD analysis:')
     cfg.add('pulseEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "left". "right", "edge", "mean", or "mode".')
     cfg.add('pulseEODMinSnippet', min_pulse_win, 's', 'Minimum duration of cut out EOD snippets for a pulse fish.')
-    cfg.add('pulseEODStartEndThresholdFactor', startend_thresh_frac, '', 'Threshold for start and end time of pulse EODs as a fraction of the p-p amplitude.')
+    cfg.add('pulseEODStartEndThresholdFactor', 100*startend_thresh_frac, '%', 'Threshold for start and end time of pulse EODs as a fraction of the p-p amplitude.')
     cfg.add('pulseEODPeakThresholdFactor', 100*peak_thresh_frac, '%', 'Threshold for detection of peaks and troughs in pulse EODs as a fraction of the p-p amplitude.')
     cfg.add('pulseEODMinimumDistance', min_dist, 's', 'Minimum distance between peaks and troughs in a EOD pulse.')
     cfg.add('pulseEODWidthFraction', 100*width_frac, '%', 'The width of a pulse is measured at this fraction of the pulse height.')

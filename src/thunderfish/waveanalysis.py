@@ -2073,7 +2073,7 @@ def add_analyze_wave_config(cfg, max_harmonics=20, flip_wave='none',
     cfg.add('eodHarmonics', max_harmonics, '', 'Highest harmonics of the Fourier decomposition.')
     cfg.add('flipWaveEOD', flip_wave, '', 'Flip EOD of wave fish to make largest extremum positive (flip, none, or auto).')
     cfg.add('waveEODBaseline', baseline_mode, '', 'Method to compute baseline voltage. One of "edge", "mean", "min", or "mode".')
-    cfg.add('waveEODStartEndThresholdFactor', startend_thresh_frac, '', 'Threshold for start and end time of wave EODs as a fraction of the p-p amplitude.')
+    cfg.add('waveEODStartEndThresholdFactor', 100*startend_thresh_frac, '%', 'Threshold for start and end time of wave EODs as a fraction of the p-p amplitude.')
     cfg.add('waveEODPeakThresholdFactor', 100*peak_thresh_frac, '%', 'Threshold for detection of peaks and troughs in wave EODs as a fraction of the p-p amplitude.')
     cfg.add('waveEODPhaseHarmonics', n_phase_harmonics, '', 'Number of harmonics over which to compute the slope of the phases..')
     cfg.add('waveEODMainWidth', 100*main_pulse_frac, '%', 'Fraction of the squared waveform making up the main pulse.')
